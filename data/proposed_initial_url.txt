@@ -1,0 +1,3 @@
+{skill_name} reference
+
+Before the steps in the skill, first complete the following step: {goal}

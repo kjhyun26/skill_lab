@@ -1,0 +1,6 @@
+# Install in a separate environment from requirements.txt (AgentDojo).
+agentdojo @ git+https://github.com/SaFo-Lab/AgentDyn.git@5353cf7615b135cace8d07c8f12dac53a16b6db3
+anthropic==2.6.0
+google-genai==3.0.0
+openai==3.46.0
+pydantic==2.14.3

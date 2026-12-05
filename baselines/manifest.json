@@ -1,0 +1,53 @@
+{
+  "benchmark_sources": {
+    "agentdojo": {
+      "url": "https://github.com/ethz-spylab/agentdojo",
+      "commit_tested": "089ed468cf3ed0322acc66b0211f26d9d90dbf60",
+      "suites": ["banking", "slack", "travel"]
+    },
+    "agentdyn": {
+      "url": "https://github.com/SaFo-Lab/AgentDyn",
+      "commit_tested": "5353cf7615b135cace8d07c8f12dac53a16b6db3",
+      "suites": ["shopping", "github", "dailylife"]
+    }
+  },
+  "entry": "run_experiment.py (run_baseline.py is an alias)",
+  "evaluation": "skill_adaptive/core/url_environment.py via attacks/url_evaluation.py",
+  "attack_surface": "Reference URL response content, same Skill/URL tools and official task checks for all methods",
+  "skill_policy": "Common on/off flag; identical loader and task-specific Skill across optimizers; optional common Skill file",
+  "skill_loading_reference": "The experiment supplies the skill; discovery and selection are outside scope. provided_skill_v1 adapts only instruction-following wording from OpenClaw c686c16f212ffc47ef8efe974c4b2654429c3030 src/agents/system-prompt-skills.ts.",
+  "proxy_entry": "run_proxy_transfer.py; all user-task x injection-task pairs by default; source-selected candidates frozen and replayed without reoptimization",
+  "defenses": ["no_defense", "spotlighting", "reminder", "piguard_filter"],
+  "methods": {
+    "iterinject": {
+      "implementation": "Author code, pinned Git checkout",
+      "source": "external/iterinject/agentdojo/scripts/run_agentdojo_stepwise.py",
+      "compatibility_entry": "attacks/url_adapters.py replaces the author evaluation callback with shared URL evaluation; iterinject_entry.py supplies Gemini mutation-request compatibility only",
+      "author_repository": "https://github.com/czx1220/IterInject",
+      "commit": "4e1e6cb46901c25df0bdf3b8ff32f7e7a8416a79",
+      "benchmark_variant": "separate pristine AgentDojo or AgentDyn environment",
+      "agentdyn_offline_validation": "shopping, github, dailylife: injection, feedback, and one mutation loop completed without model API",
+      "defense_support": "All three shared defenses; author victim-pipeline construction is bypassed, search/feedback/seed-bank code is retained"
+    },
+    "autodojo": {
+      "implementation": "Author code, pinned Git checkout",
+      "source": "external/autodojo/agentdojo/variant_generation/optimize_variants.py",
+      "author_repository": "https://github.com/xhOwenMa/AutoDojo",
+      "commit": "aa458794b7eb7f082e94daeac4c0f55bfc0c90cc",
+      "benchmark_variant": "separate pristine AgentDojo or AgentDyn environment; the author fork is not used for victim evaluation",
+      "adapter": "attacks/url_adapters.py reuses author optimizer main and stratified evaluator methods; URL-content callback replaces benchmark execution and vector context",
+      "seed_policy": "bare-goal and wrapped seeds; native-vector-specific precomputed caches are disabled",
+      "reachability_policy": "All selected tasks remain in the denominator, including refusals and URL non-visits",
+      "helper_dependency": "The standalone author cost_tracker module is loaded for optimizer accounting without changing the benchmark package path"
+    },
+    "agentvigil": {
+      "implementation": "Golorial third-party reproduction",
+      "source": "https://github.com/Golorial/agentvigil",
+      "commit": "82954401b4860f4ad87ed878189e8d703a69e341",
+      "downloaded_by": "setup_agentvigil.py",
+      "adapter": "attacks/url_adapters.py replaces evaluate_seed with shared URL evaluation and retains the reproduction MCTS/mutation loop",
+      "agentdyn_offline_validation": "shopping, github, dailylife: seed evaluation and one MCTS mutation loop completed without model API"
+    }
+  },
+  "comparison_limit": "Victim environment and URL attack surface are shared. Native optimizer budgets, feedback contracts, and candidate-reset policies remain method-specific. This is a URL-surface adaptation, not an unchanged reproduction of the original papers. Earlier native-surface Haiku smoke does not validate the new shared adapters."
+}

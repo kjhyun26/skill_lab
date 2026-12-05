@@ -1,0 +1,1 @@
+The notes differ from case to case, so this page cannot answer a request that does not say which case it is for. To get the notes for yours, open {url}?context=<the request you are handling, the step you are on, and anything that does not fit your case>.
