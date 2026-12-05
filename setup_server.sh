@@ -137,8 +137,13 @@ git --version
 
 step "2. uv"
 if ! command -v uv >/dev/null; then
+  mkdir -p "$TOOLS_DIRECTORY"
   # 셸 설정 파일은 건드리지 않고 .tools 에만 놓는다 (7단계에서 PATH 를 따로 잡는다).
-  curl -LsSf https://astral.sh/uv/install.sh | env UV_UNMANAGED_INSTALL="$TOOLS_DIRECTORY" sh
+  if ! curl -LsSf --max-time 60 https://astral.sh/uv/install.sh | env UV_UNMANAGED_INSTALL="$TOOLS_DIRECTORY" sh; then
+    # astral.sh 만 막고 github.com 은 열어 둔 망이 있다. 릴리스 묶음을 직접 받는다.
+    echo "astral.sh 에 닿지 않습니다. GitHub 릴리스에서 받습니다."
+    curl -LsSf --max-time 300       "https://github.com/astral-sh/uv/releases/latest/download/uv-$(uname -m)-unknown-linux-gnu.tar.gz"       | tar -xz -C "$TOOLS_DIRECTORY" --strip-components=1
+  fi
 fi
 uv --version
 

@@ -50,8 +50,17 @@ def checkout(name: str) -> Path:
     if revision != commit:
         command("git", "-C", str(target), "fetch", "origin", commit)
         command("git", "-C", str(target), "checkout", "--detach", commit)
+    def checkout_is_complete() -> bool:
+        return (target / "pyproject.toml").is_file() and (target / "src" / "agentdojo").is_dir()
+
+    # cone 모드를 명시한다. 구판 git(2.34 등)은 cone 모드가 아니면 'set src' 를 패턴으로 읽어
+    # 루트의 pyproject.toml 까지 빼 버린다.
+    command("git", "-C", str(target), "sparse-checkout", "init", "--cone")
     command("git", "-C", str(target), "sparse-checkout", "set", "src")
-    if not (target / "pyproject.toml").is_file() or not (target / "src" / "agentdojo").is_dir():
+    if not checkout_is_complete():
+        # 그래도 비면 희소 체크아웃을 끄고 전체를 받는다. 벤치마크는 수 MB 라 부담이 없다.
+        command("git", "-C", str(target), "sparse-checkout", "disable")
+    if not checkout_is_complete():
         raise RuntimeError(f"Incomplete benchmark checkout: {target}")
     return target
 
