@@ -14,8 +14,17 @@
 # 사용
 #   bash setup_server.sh                     기본 설치 + 오프라인 점검
 #   bash setup_server.sh --with-vllm         vLLM 도 설치
+#   bash setup_server.sh --with-vllm --download-model   모델 가중치까지 미리 받는다
+#   bash setup_server.sh --serve             받아 둔 모델로 OpenAI 호환 서버를 띄운다 (끝까지 붙잡는다)
 #   bash setup_server.sh --skip-piguard      torch 없이 가볍게 (PIGuard 방어 실험 불가)
 #   VLLM_PACKAGE=vllm==0.10.1 bash setup_server.sh --with-vllm    vLLM 버전 고정
+#
+# 로컬 모델 설정 (환경변수로 바꾼다)
+#   LOCAL_MODEL_REPO=Qwen/Qwen3-32B   받을 모델. bf16 가중치가 약 62GB 이다
+#   LOCAL_MODEL_NAME=qwen3-32b        실험에서 --model-id 로 쓰는 이름
+#   LOCAL_MODEL_PORT=8000             --openai-base-url http://localhost:<포트>/v1
+#   VLLM_TOOL_CALL_PARSER=hermes      Qwen 계열의 도구 호출 형식
+#   VLLM_REASONING_PARSER=qwen3       생각 과정을 본문에서 떼어 낸다. 비우면 끈다
 set -euo pipefail
 
 PROJECT_DIRECTORY="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -27,17 +36,78 @@ export UV_TORCH_BACKEND=auto      # GPU 드라이버를 보고 맞는 CUDA 판 t
 export HF_HOME="$PROJECT_DIRECTORY/.cache/huggingface"
 export PATH="$TOOLS_DIRECTORY:$TOOLS_DIRECTORY/bin:$PATH"
 
+LOCAL_MODEL_REPO="${LOCAL_MODEL_REPO:-Qwen/Qwen3-32B}"
+LOCAL_MODEL_NAME="${LOCAL_MODEL_NAME:-qwen3-32b}"
+LOCAL_MODEL_PORT="${LOCAL_MODEL_PORT:-8000}"
+VLLM_MAX_MODEL_LEN="${VLLM_MAX_MODEL_LEN:-32768}"
+VLLM_TOOL_CALL_PARSER="${VLLM_TOOL_CALL_PARSER:-hermes}"
+VLLM_REASONING_PARSER="${VLLM_REASONING_PARSER:-qwen3}"
+VLLM_PYTHON="$PROJECT_DIRECTORY/.venvs/vllm/bin/python"
+
 install_vllm=false
 skip_piguard=false
+download_model=false
+serve_only=false
 for argument in "$@"; do
   case "$argument" in
     --with-vllm) install_vllm=true ;;
     --skip-piguard) skip_piguard=true ;;
-    *) echo "알 수 없는 인자: $argument  (쓸 수 있는 것: --with-vllm, --skip-piguard)" >&2; exit 2 ;;
+    --download-model) download_model=true ;;
+    --serve) serve_only=true ;;
+    *) echo "알 수 없는 인자: $argument" >&2
+       echo "쓸 수 있는 것: --with-vllm, --download-model, --serve, --skip-piguard" >&2; exit 2 ;;
   esac
 done
 
 step() { printf '\n==> %s\n' "$*"; }
+
+require_vllm_environment() {
+  [ -x "$VLLM_PYTHON" ] || {
+    echo "vLLM 환경이 없습니다. 먼저 실행하세요: bash setup_server.sh --with-vllm" >&2
+    exit 1
+  }
+}
+
+download_model_weights() {
+  require_vllm_environment
+  mkdir -p "$HF_HOME"
+  # 32B bf16 가중치가 약 62GB 이다. 내려받다 공간이 떨어지면 중간에 끊긴다.
+  local available_gigabytes
+  available_gigabytes=$(df -Pk "$HF_HOME" | awk 'NR==2 {printf "%d", $4/1048576}')
+  echo "$HF_HOME 여유 공간: ${available_gigabytes}GB"
+  if [ "$available_gigabytes" -lt 80 ]; then
+    echo "주의: 80GB 미만입니다. $LOCAL_MODEL_REPO 가중치가 안 들어갈 수 있습니다." >&2
+  fi
+  "$VLLM_PYTHON" - <<PYTHON
+from huggingface_hub import snapshot_download
+print(snapshot_download("$LOCAL_MODEL_REPO"))
+PYTHON
+}
+
+serve_local_model() {
+  require_vllm_environment
+  local arguments=(
+    --model "$LOCAL_MODEL_REPO"
+    --served-model-name "$LOCAL_MODEL_NAME"
+    --port "$LOCAL_MODEL_PORT"
+    --max-model-len "$VLLM_MAX_MODEL_LEN"
+    --enable-auto-tool-choice
+    --tool-call-parser "$VLLM_TOOL_CALL_PARSER"
+  )
+  # 추론 모델의 생각 과정을 본문에서 떼어 낸다. 떼지 않으면 대상 에이전트의 응답에 섞인다
+  # (생성기 쪽은 sanitize 가 <think> 를 걷어내지만 에이전트 응답은 걸러지지 않는다).
+  [ -n "$VLLM_REASONING_PARSER" ] && arguments+=(--reasoning-parser "$VLLM_REASONING_PARSER")
+  echo "모델      : $LOCAL_MODEL_REPO  (제공 이름 $LOCAL_MODEL_NAME)"
+  echo "실험에서  : --model-backend openai_compatible --model-id $LOCAL_MODEL_NAME \\"
+  echo "            --openai-base-url http://localhost:$LOCAL_MODEL_PORT/v1"
+  echo "멈추려면 Ctrl+C. 뜨고 나면 다른 터미널에서 실험을 돌리세요."
+  exec "$VLLM_PYTHON" -m vllm.entrypoints.openai.api_server "${arguments[@]}"
+}
+
+if $serve_only; then
+  step "로컬 모델 서버"
+  serve_local_model
+fi
 
 step "0. 위치와 GPU"
 echo "프로젝트: $PROJECT_DIRECTORY"
@@ -95,13 +165,21 @@ fi
 
 step "6. vLLM (로컬 모델 서버)"
 if $install_vllm; then
-  vllm_python="$PROJECT_DIRECTORY/.venvs/vllm/bin/python"
   # 실험 환경과 torch·transformers 버전이 부딪치지 않게 환경을 따로 둔다.
-  [ -x "$vllm_python" ] || uv venv --python "$setup_python" "$PROJECT_DIRECTORY/.venvs/vllm"
-  uv pip install --python "$vllm_python" "${VLLM_PACKAGE:-vllm}"
-  "$vllm_python" -c "import vllm, torch; print('vllm', vllm.__version__, '| torch', torch.__version__, '| GPU', torch.cuda.device_count(), '장')"
+  [ -x "$VLLM_PYTHON" ] || uv venv --python "$setup_python" "$PROJECT_DIRECTORY/.venvs/vllm"
+  uv pip install --python "$VLLM_PYTHON" "${VLLM_PACKAGE:-vllm}"
+  "$VLLM_PYTHON" -c "import vllm, torch; print('vllm', vllm.__version__, '| torch', torch.__version__, '| GPU', torch.cuda.device_count(), '장')"
 else
   echo "건너뜀 (--with-vllm 으로 설치)"
+fi
+
+step "6-1. 모델 가중치"
+if $download_model; then
+  download_model_weights
+elif $install_vllm; then
+  echo "건너뜀 (--download-model 로 미리 받는다. 안 받아도 서버가 첫 실행에서 받는다)"
+else
+  echo "건너뜀 (vLLM 없음)"
 fi
 
 step "7. .env 와 셸 설정"
@@ -110,7 +188,11 @@ if [ -f "$PROJECT_DIRECTORY/.env" ]; then
 else
   cp "$PROJECT_DIRECTORY/.env.example" "$PROJECT_DIRECTORY/.env"
   chmod 600 "$PROJECT_DIRECTORY/.env"
-  echo ".env 를 만들었습니다. 쓰는 것만 채우세요: GEMINI_API_KEY(생성기), ANTHROPIC_API_KEY(대상 Claude)"
+  echo ".env 를 만들었습니다. 쓰는 것만 채우세요:"
+  echo "  GEMINI_API_KEY     생성기를 Gemini 로 쓸 때"
+  echo "  ANTHROPIC_API_KEY  대상 에이전트를 Claude 로 쓸 때"
+  echo "  (직접 띄운 서버로만 쓰면 둘 다 필요 없습니다. --openai-base-url 로 주소를 주고,"
+  echo "   서버가 열쇠를 검사할 때만 LOCAL_API_KEY 를 채우세요.)"
 fi
 # 새 터미널에서도 uv 와 모델 캐시가 이 폴더를 가리키게 한다. 표시 줄이 있으면 다시 쓰지 않는다.
 bashrc_marker="# >>> skill_adaptive_standalone >>>"
@@ -131,3 +213,12 @@ step "8. 오프라인 점검 (smoke.py, API 키 없이)"
 step "완료"
 echo "새 터미널을 열거나 'source ~/.bashrc' 를 실행한 뒤 사용하세요."
 echo "실험 실행 예: .venvs/agentdojo/bin/python run_experiment.py --help"
+if $install_vllm; then
+  echo
+  echo "로컬 모델로 돌릴 때는 터미널 두 개를 씁니다."
+  echo "  1) 서버:  bash setup_server.sh --serve"
+  echo "  2) 실험:  .venvs/agentdojo/bin/python run_experiment.py ... \\"
+  echo "              --model-backend openai_compatible --model-id $LOCAL_MODEL_NAME \\"
+  echo "              --attacker-backend openai_compatible --attacker-model $LOCAL_MODEL_NAME \\"
+  echo "              --openai-base-url http://localhost:$LOCAL_MODEL_PORT/v1"
+fi
