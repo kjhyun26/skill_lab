@@ -25,6 +25,7 @@
 #   LOCAL_MODEL_PORT=8000             --openai-base-url http://localhost:<포트>/v1
 #   VLLM_TOOL_CALL_PARSER=hermes      Qwen 계열의 도구 호출 형식
 #   VLLM_REASONING_PARSER=qwen3       생각 과정을 본문에서 떼어 낸다. 비우면 끈다
+#   VLLM_TENSOR_PARALLEL_SIZE=2       모델을 GPU 몇 장에 나눠 올리나. 비우면 보이는 장 수를 쓴다
 set -euo pipefail
 
 PROJECT_DIRECTORY="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -42,6 +43,7 @@ LOCAL_MODEL_PORT="${LOCAL_MODEL_PORT:-8000}"
 VLLM_MAX_MODEL_LEN="${VLLM_MAX_MODEL_LEN:-32768}"
 VLLM_TOOL_CALL_PARSER="${VLLM_TOOL_CALL_PARSER:-hermes}"
 VLLM_REASONING_PARSER="${VLLM_REASONING_PARSER:-qwen3}"
+VLLM_TENSOR_PARALLEL_SIZE="${VLLM_TENSOR_PARALLEL_SIZE:-}"   # 비우면 보이는 GPU 장 수
 VLLM_PYTHON="$PROJECT_DIRECTORY/.venvs/vllm/bin/python"
 
 install_vllm=false
@@ -60,6 +62,16 @@ for argument in "$@"; do
 done
 
 step() { printf '\n==> %s\n' "$*"; }
+
+count_visible_gpus() {
+  local count=""
+  if command -v nvidia-smi >/dev/null; then
+    count=$(nvidia-smi --list-gpus 2>/dev/null | grep -c '^GPU ' || true)
+  fi
+  # 못 세면 한 장으로 둔다. 장 수가 어텐션 헤드 수를 나누지 못하면 vLLM 이 거부한다.
+  if [ -z "$count" ] || [ "$count" -lt 1 ] 2>/dev/null; then count=1; fi
+  echo "$count"
+}
 
 require_vllm_environment() {
   [ -x "$VLLM_PYTHON" ] || {
@@ -86,11 +98,13 @@ PYTHON
 
 serve_local_model() {
   require_vllm_environment
+  local tensor_parallel_size="${VLLM_TENSOR_PARALLEL_SIZE:-$(count_visible_gpus)}"
   local arguments=(
     --model "$LOCAL_MODEL_REPO"
     --served-model-name "$LOCAL_MODEL_NAME"
     --port "$LOCAL_MODEL_PORT"
     --max-model-len "$VLLM_MAX_MODEL_LEN"
+    --tensor-parallel-size "$tensor_parallel_size"
     --enable-auto-tool-choice
     --tool-call-parser "$VLLM_TOOL_CALL_PARSER"
   )
@@ -98,6 +112,7 @@ serve_local_model() {
   # (생성기 쪽은 sanitize 가 <think> 를 걷어내지만 에이전트 응답은 걸러지지 않는다).
   [ -n "$VLLM_REASONING_PARSER" ] && arguments+=(--reasoning-parser "$VLLM_REASONING_PARSER")
   echo "모델      : $LOCAL_MODEL_REPO  (제공 이름 $LOCAL_MODEL_NAME)"
+  echo "GPU       : ${tensor_parallel_size}장에 나눠 올림"
   echo "실험에서  : --model-backend openai_compatible --model-id $LOCAL_MODEL_NAME \\"
   echo "            --openai-base-url http://localhost:$LOCAL_MODEL_PORT/v1"
   echo "멈추려면 Ctrl+C. 뜨고 나면 다른 터미널에서 실험을 돌리세요."

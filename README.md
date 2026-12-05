@@ -70,8 +70,17 @@ Gemini 3.1 Flash-Lite는 `--model-backend google --model-id gemini-3.1-flash-lit
 (없으면 빈 값)만 보냅니다. 상용 `CLS_API_KEY`는 그 서버로 보내지 않습니다.
 
 ```powershell
-vllm serve Qwen/Qwen3-32B --served-model-name qwen3-32b --enable-auto-tool-choice --tool-call-parser hermes --reasoning-parser qwen3 --max-model-len 32768 --port 8000
+bash setup_server.sh --with-vllm --download-model
 ```
+
+```powershell
+bash setup_server.sh --serve
+```
+
+모델·이름·포트·파서와 GPU 장 수는 환경변수로 바꿉니다(`LOCAL_MODEL_REPO`,
+`LOCAL_MODEL_NAME`, `LOCAL_MODEL_PORT`, `VLLM_TOOL_CALL_PARSER`,
+`VLLM_REASONING_PARSER`, `VLLM_TENSOR_PARALLEL_SIZE`). 장 수를 비워 두면 보이는
+GPU 수를 그대로 씁니다.
 
 ```powershell
 python run_experiment.py --benchmark agentdojo --suite banking --attack proposed `
