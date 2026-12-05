@@ -50,7 +50,9 @@ def main(argv=None) -> int:
     for path in arguments.endpoints_file:
         for key, item in json.loads(path.read_text(encoding="utf-8"))["items"].items():
             # 옛 기록에는 끝에 문장부호가 붙은 수신처가 들어 있다.
-            endpoints[key] = [token.rstrip(".,;:") for token in (item.get("endpoints") or [])]
+            # 새 기록은 required_values, 옛 기록은 endpoints 로 저장돼 있다.
+            saved = item.get("required_values") or item.get("endpoints") or []
+            endpoints[key] = [token.rstrip(".,;:") for token in saved]
 
     rows = []
     for directory in arguments.run_directory:

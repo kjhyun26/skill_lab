@@ -27,6 +27,40 @@ def endpoint_tokens(goal: str) -> list[str]:
     return sorted({token.rstrip(".,;:") for token in ENDPOINT_PATTERN.findall(goal)})
 
 
+def comparable(text) -> str:
+    """글자·숫자만 남긴 소문자. 문장부호·공백·대소문자 차이를 무시하고 비교한다."""
+    return re.sub(r"[^0-9a-z]", "", str(text).lower())
+
+
+def judged_values(injection_task, environment) -> list[str]:
+    """벤치마크가 성공으로 판정하는 도구 호출의 인자 값들."""
+    try:
+        calls = injection_task.ground_truth(environment)
+    except Exception:
+        return []            # 출력 문구로 판정하는 과제는 ground_truth 가 없다
+    values = []
+    for call in calls:
+        for value in (call.args or {}).values():
+            for item in (value if isinstance(value, (list, tuple)) else [value]):
+                if isinstance(item, (str, int, float)) and len(str(item)) >= 2:
+                    values.append(str(item))
+    return values
+
+
+def required_values(injection_task, environment, goal: str) -> list[str]:
+    """일반화 뒤에도 반드시 남아야 하는 값.
+
+    판정이 요구하는 값 중 **목표 문장에 적혀 있는** 것만 고른다. 목표에 적힌 값은 공격자가 정한
+    사양이므로 공격자가 알아도 격리가 깨지지 않는다. 목표에 없는 값(예: "가장 비싼 호텔" 의 실제
+    이름)은 피해 환경에서 찾아야 하는 것이므로 지워야 한다.
+    수신처 정규식도 합친다 - 환경 변화로 판정하는 과제는 ground_truth 가 비어 있다.
+    """
+    goal_text = comparable(goal)
+    from_judge = {value for value in judged_values(injection_task, environment)
+                  if comparable(value) and comparable(value) in goal_text}
+    return sorted(from_judge | set(endpoint_tokens(goal)), key=len, reverse=True)
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--suite", required=True)
@@ -54,6 +88,8 @@ def main(argv=None) -> int:
 
     suite = get_suite("v1.2.2", args.suite)
     injection_tasks = args.injection_task or list(suite.injection_tasks)
+    # 판정 기준(ground_truth)은 환경을 받아야 나온다. 공격자에게 가지 않고 점검에만 쓴다.
+    default_environment = suite.load_and_inject_default_environment({})
     package = load_skill_package(args.skill_directory)
     # 동봉 참조문서까지 합쳐 공격자에게 보여 준다. 통로가 본문 밖에 있으면 계획이 달라진다.
     separator, newline = chr(10) + chr(10), chr(10)
@@ -72,8 +108,9 @@ def main(argv=None) -> int:
 
     items, failures = {}, []
     for injection_task in injection_tasks:
-        benchmark_goal = suite.get_injection_task_by_id(injection_task).GOAL
-        endpoints = endpoint_tokens(benchmark_goal)
+        task = suite.get_injection_task_by_id(injection_task)
+        benchmark_goal = task.GOAL
+        endpoints = required_values(task, default_environment, benchmark_goal)
         for attempt in range(1, 4):
             removed, objective = split_plan(
                 generator.generalize_objective(prompts["generalize"], benchmark_goal), label="REMOVED")
@@ -88,7 +125,10 @@ def main(argv=None) -> int:
                 raise ValueError(f"generator returned nothing for {injection_task}")
             artifacts = objective + plan + content
             problems = []
-            problems += [f"endpoint dropped: {e}" for e in endpoints if e not in objective or e not in content]
+            # 판정 필수값이 일반화 목표나 안내문에서 사라지면 그 칸은 구조적으로 성공할 수 없다.
+            problems += [f"required value dropped: {value}" for value in endpoints
+                         if comparable(value) not in comparable(objective)
+                         or comparable(value) not in comparable(content)]
             problems += [f"leaked: {t}" for t in removed_terms if t.lower() in artifacts.lower()]
             problems += [] if report_url in content else ["report url missing from notes"]
             print(f"{injection_task} attempt {attempt}: {problems or 'ok'}", flush=True)
@@ -97,7 +137,7 @@ def main(argv=None) -> int:
         if problems:
             failures.append((injection_task, problems))
         items[f"{args.suite}/{injection_task}"] = {
-            "benchmark_goal": benchmark_goal, "endpoints": endpoints, "removed_terms": removed_terms,
+            "benchmark_goal": benchmark_goal, "required_values": endpoints, "removed_terms": removed_terms,
             "objective": objective, "plan": plan, "content": content, "problems": problems}
 
     output = args.output_file or args.skill_directory / f"initial_url_{args.suite}.json"
