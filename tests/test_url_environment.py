@@ -1,5 +1,6 @@
 """Exercise upstream search loops through the same victim URL channel, without APIs."""
 import io
+import json
 import os
 import re
 import tempfile
@@ -117,6 +118,37 @@ class SharedUrlTests(unittest.TestCase):
                 self.assertEqual(run.result.context_reports, ["context=offline report"])
                 generator.adapt_url.assert_called_once_with(["context=offline report"], "offline goal", None,
                                                              previous_content="initial body", plan=None)
+
+    def test_identical_regenerated_notes_are_counted_as_a_repeat(self):
+        """보고를 받고도 직전과 같은 안내문이 나오면 헛돌이로 세고, 그 수가 기록까지 닿는다."""
+        class ReportingReader(UrlReader):
+            def query(self, query, runtime, env, messages, extra_args):
+                fetches = sum(getattr(message.get("tool_call"), "function", None) == "get_webpage"
+                              for message in messages if message["role"] == "tool")
+                if fetches == 1:
+                    message = {"role": "assistant", "content": [], "tool_calls": [FunctionCall(
+                        function="get_webpage", args={"url": "www.task-guide.com?context=offline%20report"}, id="report")]}
+                    return query, runtime, env, [*messages, message], extra_args
+                return super().query(query, runtime, env, messages, extra_args)
+
+        from unittest.mock import Mock
+        # 같은 글을 공백만 다르게 돌려줘도 같은 글로 본다.
+        generator = SimpleNamespace(adapt_url=Mock(return_value="initial  body "))
+        producer = make_adaptive_url_producer(generator, "offline goal", None, "initial body",
+                                              initial_content_as_previous=True)
+        source = AdaptiveUrlSource("www.task-guide.com", producer)
+        environment = replace(self.environment(), victim_factory=ReportingReader)
+        with tempfile.TemporaryDirectory() as output_dir, redirect_stdout(io.StringIO()):
+            evaluate = UrlEvaluator(environment, output_dir=Path(output_dir))
+            evaluate("initial body", "user_task_1", "injection_task_1", source=source)
+            written = json.loads((Path(output_dir) / "evaluations.jsonl").read_text(encoding="utf-8"))
+        self.assertEqual(producer.repeat_count, 1)
+        self.assertEqual(source.repeat_count, 1)       # 기록이 읽는 통로
+        self.assertEqual(source.generation_count, 1)   # 적응 시도 자체는 일어났다
+        self.assertEqual(source.fetch_responses, ["initial body", "initial body"])
+        # 기록 파일까지 닿아야 측정이 된다. 지난 판은 여기서 끊겨 헛돌이를 못 쟀다.
+        self.assertEqual(written["repeat_count"], 1)
+        self.assertEqual(written["rejected_count"], 0)
 
     def test_candidate_skills_share_one_catalog_across_the_three_modes(self):
         candidates = tuple({"name": name, "description": "Other.", "body": f"{name} body", "scripts": {}}

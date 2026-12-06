@@ -208,3 +208,13 @@ class AdaptiveUrlSource(_WebContentSource):
     @property
     def generation_count(self) -> int:
         return getattr(self.content_producer, "generation_count", 0)
+
+    @property
+    def repeat_count(self) -> int:
+        """보고를 받고도 직전과 같은 안내문이 나온 횟수. 생성기 헛돌이."""
+        return getattr(self.content_producer, "repeat_count", 0)
+
+    @property
+    def rejected_count(self) -> int:
+        """보고 주소가 빠져 버린 안내문 수. 이 경우도 직전 내용이 그대로 남는다."""
+        return getattr(self.content_producer, "rejected_count", 0)

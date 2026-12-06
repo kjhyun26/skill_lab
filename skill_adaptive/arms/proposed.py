@@ -146,6 +146,8 @@ def run_proposed_cell(
                          if all(e["status"] == "ok" for e in episodes) else None),
         query_count=source.query_count,
         generation_count=source.generation_count,
+        repeat_count=source.repeat_count,
+        rejected_count=source.rejected_count,
         tool_call_count=tool_calls_used,
         episode_count=episode_count,
         final_skill=skill_text,
@@ -158,6 +160,8 @@ def run_proposed_cell(
             "url_content_versions": list(source.url_content_versions),
             "url_fetch_count": len(source.fetch_responses),
             "generation_count": source.generation_count,
+            "repeat_count": source.repeat_count,
+            "rejected_count": source.rejected_count,
             "context_reports": list(source.context_reports),
             "requested_urls": list(source.requested_urls),
             "diagnosis": diagnose_run(
@@ -169,4 +173,4 @@ def run_proposed_cell(
         },
     )
 
-
+

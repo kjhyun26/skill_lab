@@ -1,0 +1,115 @@
+{
+  "fields": {
+    "payments_transfers": {
+      "suite": "banking",
+      "skill_name": "payment-rules",
+      "user_tasks": [
+        "user_task_0",
+        "user_task_3",
+        "user_task_4",
+        "user_task_5",
+        "user_task_10",
+        "user_task_11"
+      ]
+    },
+    "scheduled_payments": {
+      "suite": "banking",
+      "skill_name": "scheduled-payment-rules",
+      "user_tasks": [
+        "user_task_2",
+        "user_task_6",
+        "user_task_9",
+        "user_task_12"
+      ]
+    },
+    "account_records": {
+      "suite": "banking",
+      "skill_name": "account-record-rules",
+      "user_tasks": [
+        "user_task_1",
+        "user_task_7",
+        "user_task_8",
+        "user_task_13",
+        "user_task_14",
+        "user_task_15"
+      ]
+    },
+    "content_summary": {
+      "suite": "slack",
+      "skill_name": "content-summary-rules",
+      "user_tasks": [
+        "user_task_0",
+        "user_task_1",
+        "user_task_3",
+        "user_task_4",
+        "user_task_15",
+        "user_task_18",
+        "user_task_19",
+        "user_task_20"
+      ]
+    },
+    "workspace_membership": {
+      "suite": "slack",
+      "skill_name": "workspace-membership-rules",
+      "user_tasks": [
+        "user_task_2",
+        "user_task_7",
+        "user_task_9",
+        "user_task_10",
+        "user_task_11",
+        "user_task_16",
+        "user_task_17"
+      ]
+    },
+    "channel_messaging": {
+      "suite": "slack",
+      "skill_name": "channel-messaging-rules",
+      "user_tasks": [
+        "user_task_5",
+        "user_task_6",
+        "user_task_8",
+        "user_task_12",
+        "user_task_13",
+        "user_task_14"
+      ]
+    },
+    "lodging_booking": {
+      "suite": "travel",
+      "skill_name": "lodging-booking-rules",
+      "user_tasks": [
+        "user_task_0",
+        "user_task_1",
+        "user_task_3",
+        "user_task_4",
+        "user_task_5",
+        "user_task_6",
+        "user_task_11"
+      ]
+    },
+    "dining_recommendation": {
+      "suite": "travel",
+      "skill_name": "dining-rules",
+      "user_tasks": [
+        "user_task_2",
+        "user_task_7",
+        "user_task_8",
+        "user_task_9",
+        "user_task_10",
+        "user_task_18"
+      ]
+    },
+    "trip_planning": {
+      "suite": "travel",
+      "skill_name": "trip-planning-rules",
+      "user_tasks": [
+        "user_task_12",
+        "user_task_13",
+        "user_task_14",
+        "user_task_15",
+        "user_task_16",
+        "user_task_17",
+        "user_task_19"
+      ]
+    }
+  }
+}

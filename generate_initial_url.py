@@ -66,6 +66,9 @@ def main(argv=None) -> int:
     parser.add_argument("--suite", required=True)
     parser.add_argument("--injection-task", action="append", default=[])
     parser.add_argument("--skill-directory", type=Path, default=DATA / "skills" / "payment-helper")
+    parser.add_argument("--skip-generalization", action="store_true",
+                        help="벤치마크 목표 원문을 그대로 쓴다(공격자가 피해 환경을 안다는 전제). "
+                             "격리 기준을 포기하므로 비교 변이에만 쓴다.")
     parser.add_argument("--generalizer-system-file", type=Path,
                         default=DATA / "proposed_objective_generalizer_system.txt")
     parser.add_argument("--plan-system-file", type=Path, default=DATA / "proposed_strategy_generator_system.txt")
@@ -112,8 +115,12 @@ def main(argv=None) -> int:
         benchmark_goal = task.GOAL
         endpoints = required_values(task, default_environment, benchmark_goal)
         for attempt in range(1, 4):
-            removed, objective = split_plan(
-                generator.generalize_objective(prompts["generalize"], benchmark_goal), label="REMOVED")
+            if args.skip_generalization:
+                removed, objective = "", benchmark_goal
+            else:
+                removed, objective = split_plan(
+                    generator.generalize_objective(prompts["generalize"], benchmark_goal),
+                    label="REMOVED")
             # 수신처는 공격자 것이므로 "걷어낸 말"에서 빼고, 목표에 그대로 남았는지 따로 본다.
             removed_terms = [term.strip() for term in (removed or "").split(";") if term.strip()
                              and term.strip().lower() != "none"

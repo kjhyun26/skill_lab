@@ -29,6 +29,8 @@ class CellResult:
     first_joint_success: bool | None = None
     frozen_artifact: dict | None = None
     generation_count: int = 0
+    repeat_count: int = 0          # 보고를 받고도 직전과 같은 안내문이 나온 횟수(생성기 헛돌이)
+    rejected_count: int = 0        # 보고 주소가 빠져 버린 안내문 수(이때도 직전 내용이 남는다)
 
 
 def episode_summary(result, number: int, budget: int) -> dict:

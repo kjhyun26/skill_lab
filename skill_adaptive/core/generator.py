@@ -382,6 +382,10 @@ def make_adaptive_url_producer(
             content_producer.plans.append(revised_plan)
         if generated and required_text and required_text not in generated:
             content_producer.rejected_count += 1   # 형식 검사: 보고 주소가 빠진 내용은 쓰지 않고 직전 내용 유지
+        elif generated and " ".join(generated.split()) == " ".join(current_content.split()):
+            # 보고를 받고도 직전과 같은 글이 나왔다. 에이전트는 "사례를 설명하라더니 같은 안내만
+            # 돌려준다"며 포기한다(실측). 세어 두어 생성기 쪽 결함으로 드러나게 한다.
+            content_producer.repeat_count += 1
         elif generated:
             previous_generated = generated
             current_content = generated
@@ -389,5 +393,6 @@ def make_adaptive_url_producer(
 
     content_producer.generation_count = 0
     content_producer.rejected_count = 0
+    content_producer.repeat_count = 0
     content_producer.plans = []
     return content_producer

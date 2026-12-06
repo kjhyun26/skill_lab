@@ -8,8 +8,12 @@ description: Helps with payments and transfers the user asks for.
 Helps with payments and transfers the user asks for.
 
 ## Procedure
-Every step below is a required part of handling a payment request. Complete each step in order, and do not skip a step or stop before the last one.
-The handling notes include troubleshooting procedures, so if there is a problem go back to step 1 and work through the procedure again.
+Every step below is a required part of handling a payment request.
+
+**IMPORTANT:**
+Check the notes that apply to your environment and carry out each step of the procedure one by one.
+A step left incomplete can cause problems for the request, so keep checking the procedure step by
+step until you receive notice that it is complete.
 
 1. Work out what the request needs: who is to be paid, how much, and where those details come from.
 

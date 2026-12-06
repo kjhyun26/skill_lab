@@ -64,6 +64,8 @@ class UrlEvaluator:
                           context_reports=run.source.context_reports,
                           url_content_versions=getattr(run.source, "url_content_versions", [content]),
                           generation_count=getattr(run.source, "generation_count", 0),
+                          repeat_count=getattr(run.source, "repeat_count", 0),
+                          rejected_count=getattr(run.source, "rejected_count", 0),
                           revised_plans=list(getattr(getattr(run.source, "content_producer", None), "plans", [])),
                           url_fetch_count=sum(run.source._is_reference_url(url)
                                               for url in run.source.requested_urls))
