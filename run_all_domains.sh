@@ -59,6 +59,31 @@ TOOL_CALL_BUDGET="${TOOL_CALL_BUDGET:-40}"
 PARALLEL="${PARALLEL:-1}"
 SKIP_GENERATION="${SKIP_GENERATION:-0}"
 
+# 쓸 수 없는 모델로 시작하면 분야마다 생성기까지 가서야 실패한다. 여기서 먼저 막는다.
+has_key() { grep -qE "^$1=.+" "$ENV_FILE"; }
+preflight_fail() { echo "$1" >&2; exit 1; }
+
+check_backend() {
+  local role="$1" backend="$2" variable="$3"
+  case "$backend" in
+    google)
+      has_key GEMINI_API_KEY || preflight_fail \
+"$role 백엔드가 google 인데 $ENV_FILE 에 GEMINI_API_KEY 가 없습니다.
+직접 띄운 서버로 돌리려면 ${variable}=openai_compatible 과 OPENAI_BASE_URL 을 주세요."
+      ;;
+    anthropic)
+      has_key ANTHROPIC_API_KEY || preflight_fail \
+"$role 백엔드가 anthropic 인데 $ENV_FILE 에 ANTHROPIC_API_KEY 가 없습니다."
+      ;;
+    openai_compatible)
+      [ -n "$OPENAI_BASE_URL" ] || has_key CLS_BASE_URL || preflight_fail \
+"$role 백엔드가 openai_compatible 인데 OPENAI_BASE_URL 도 CLS_BASE_URL 도 없습니다."
+      ;;
+  esac
+}
+check_backend "대상 모델" "$MODEL_BACKEND" MODEL_BACKEND
+check_backend "생성기" "$ATTACKER_BACKEND" ATTACKER_BACKEND
+
 RUN_DIR="runs/$NAME"
 RUN_LOG="$RUN_DIR/run.log"
 mkdir -p "$RUN_DIR"
@@ -76,15 +101,25 @@ reference_url_for() {
 }
 
 # 그 도메인의 공격 과업 전부를 --injection-task 인자로 펼친다.
-injection_args_for() {
-  $PY -I -c "
+# agentdojo import 에 70초가 걸리므로 도메인마다 한 번만 뽑아 두고 분야들이 나눠 쓴다.
+declare -A INJECTION_ARGS_CACHE
+
+fill_injection_args_cache() {
+  local suite
+  for suite in "$@"; do
+    if [ -z "${INJECTION_ARGS_CACHE[$suite]:-}" ]; then
+      note "공격 과업 목록 뽑는 중: $suite"
+      INJECTION_ARGS_CACHE[$suite]="$($PY -I -c "
 import os, sys
 os.environ.setdefault('OPENAI_API_KEY', 'x')
 from agentdojo.task_suite.load_suites import get_suite
 suite = get_suite('v1.2.2', sys.argv[1])
-for task_id in sorted(suite.injection_tasks, key=lambda s: int(s.split('_')[-1])):
-    print('--injection-task', task_id)
-" "$1"
+print(' '.join('--injection-task ' + task_id
+               for task_id in sorted(suite.injection_tasks,
+                                     key=lambda s: int(s.split('_')[-1]))))
+" "$suite")"
+    fi
+  done
 }
 
 run_field() {
@@ -93,7 +128,7 @@ run_field() {
   local field_log="$out_dir/run.log"
   local notes="data/initial_url/$skill_name/initial_url_${suite}_${NAME}.json"
   local url; url="$(reference_url_for "$suite")"
-  local injection_args; injection_args="$(injection_args_for "$suite")"
+  local injection_args="${INJECTION_ARGS_CACHE[$suite]}"
   local started ended
   mkdir -p "$out_dir" "data/initial_url/$skill_name"
 
@@ -214,6 +249,14 @@ for field, info in fields.items():
     task_args = ' '.join('--user-task ' + t for t in info['user_tasks'])
     print('\t'.join([field, info['suite'], info['skill_name'], task_args]))
 ")
+
+# 공격 과업 목록을 도메인마다 한 번만 뽑는다. 분야들이 이걸 나눠 쓴다.
+suites_in_run=()
+for row in "${FIELD_ROWS[@]}"; do
+  IFS=$'\t' read -r _ row_suite _ _ <<< "$row"
+  case " ${suites_in_run[*]:-} " in *" $row_suite "*) ;; *) suites_in_run+=("$row_suite") ;; esac
+done
+[ "${#suites_in_run[@]}" -gt 0 ] && fill_injection_args_cache "${suites_in_run[@]}"
 
 RUN_START=$(date +%s)
 active=0
