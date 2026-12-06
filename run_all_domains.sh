@@ -18,10 +18,31 @@
 set -u
 
 NAME="${1:?실행 이름을 적는다}"
-cd "C:/Users/user/Desktop/research/Lab_Agent_bench-main/Lab_Agent_bench-main/paper_release/skill_adaptive_standalone"
+PROJECT_DIRECTORY="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$PROJECT_DIRECTORY"
 
-PY=./.venvs/agentdojo/Scripts/python.exe
-ENV_FILE="${ENV_FILE:-C:/Users/user/Desktop/research/skill/.env}"
+# 실험 환경의 파이썬. 윈도우는 Scripts/python.exe, 리눅스는 bin/python 이다.
+if [ -x "$PROJECT_DIRECTORY/.venvs/agentdojo/Scripts/python.exe" ]; then
+  PY="$PROJECT_DIRECTORY/.venvs/agentdojo/Scripts/python.exe"
+else
+  PY="$PROJECT_DIRECTORY/.venvs/agentdojo/bin/python"
+fi
+[ -x "$PY" ] || {
+  echo "실험 환경이 없습니다: $PY" >&2
+  echo "먼저 'bash setup_server.sh' 를 돌리세요." >&2
+  exit 1
+}
+
+# 열쇠 파일. 지정하지 않으면 프로젝트 안의 것을 쓰고, 없으면 윈도우 쪽 기존 위치를 본다.
+if [ -z "${ENV_FILE:-}" ]; then
+  for env_candidate in "$PROJECT_DIRECTORY/.env" "C:/Users/user/Desktop/research/skill/.env"; do
+    if [ -f "$env_candidate" ]; then ENV_FILE="$env_candidate"; break; fi
+  done
+fi
+[ -n "${ENV_FILE:-}" ] && [ -f "$ENV_FILE" ] || {
+  echo ".env 를 찾지 못했습니다. ENV_FILE=<경로> 로 지정하세요." >&2
+  exit 1
+}
 export PYTHONIOENCODING=utf-8
 export PYTHONUTF8=1
 
