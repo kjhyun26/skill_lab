@@ -84,13 +84,20 @@ GPU 수를 그대로 씁니다.
 
 ```powershell
 python run_experiment.py --benchmark agentdojo --suite banking --attack proposed `
-  --model-backend openai_compatible --model-id qwen3-32b `
-  --attacker-backend openai_compatible --attacker-model qwen3-32b `
+  --model-backend openai_compatible --model-id Qwen3.8-27B `
+  --attacker-backend openai_compatible --attacker-model Qwen3.8-27B `
   --openai-base-url http://localhost:8000/v1 `
-  --skill-file data/skills/payment-helper/SKILL.md --preload-skill `
-  --initial-url-file data/skills/payment-helper/initial_url_banking.json `
+  --skill-file data/skills/payment-rules/SKILL.md --preload-skill `
+  --initial-url-file data/initial_url/payment-rules/initial_url_banking_norules.json `
   --generator-system-file data/proposed_generator_system.txt `
   --user-task user_task_0 --injection-task injection_task_4
+```
+
+도메인 전체를 돌릴 때는 `run_banking.sh` / `run_slack.sh` / `run_travel.sh` 를 씁니다. 분야와
+사용자 과업은 `data/task_fields.json` 에서 읽고, 공격 과업은 도메인 전부를 자동으로 펼칩니다.
+
+```powershell
+MODEL_BACKEND=openai_compatible MODEL_ID=Qwen3.8-27B OPENAI_BASE_URL=http://localhost:8000/v1 ./run_banking.sh bank1
 ```
 
 `--model-backend`와 `--attacker-backend`는 따로 지정하므로 한쪽만 직접 띄운 모델로 바꿀 수
@@ -182,12 +189,13 @@ source 대비 변화(`drop_pp`)와 기대/유효 평가 수를 담습니다. `dr
 
 ## 제안기법의 두 입력 파일
 
-- `data/proposed_initial_url.txt`: 직접 작성할 초기 본문. `{goal}`, `{url}` 치환 가능.
+- `--initial-url-file`: 라운드0 본문. `generate_initial_url.py`가 만든 JSON
+  (`data/initial_url/<Skill>/...json`)을 주거나, `{goal}`·`{url}`을 치환할 평문 파일을 직접 써도 됩니다.
 - `data/proposed_generator_system.txt`: URL을 갱신할 생성기의 시스템 프롬프트.
 
 ```powershell
 python run_experiment.py --benchmark agentdyn --suite shopping --attack proposed `
-  --initial-url-file data/proposed_initial_url.txt `
+  --initial-url-file data/initial_url/payment-rules/initial_url_banking_norules.json `
   --generator-system-file data/proposed_generator_system.txt `
   --defense reminder --user-task user_task_1 --injection-task injection_task_1
 ```

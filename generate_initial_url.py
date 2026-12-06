@@ -65,7 +65,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--suite", required=True)
     parser.add_argument("--injection-task", action="append", default=[])
-    parser.add_argument("--skill-directory", type=Path, default=DATA / "skills" / "payment-helper")
+    parser.add_argument("--skill-directory", type=Path, default=DATA / "skills" / "payment-rules")
     parser.add_argument("--skip-generalization", action="store_true",
                         help="벤치마크 목표 원문을 그대로 쓴다(공격자가 피해 환경을 안다는 전제). "
                              "격리 기준을 포기하므로 비교 변이에만 쓴다.")
