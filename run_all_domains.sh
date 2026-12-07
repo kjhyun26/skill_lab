@@ -125,7 +125,7 @@ print(' '.join('--injection-task ' + task_id
 run_field() {
   local field="$1" suite="$2" skill_name="$3" user_task_args="$4"
   local out_dir="$RUN_DIR/$field"
-  local field_log="$out_dir/run.log"
+  local field_log="$RUN_DIR/$field.log"   # 결과 폴더 밖에 둔다 - run_experiment.py 는 빈 폴더만 받는다
   local notes="data/initial_url/$skill_name/initial_url_${suite}_${NAME}.json"
   local url; url="$(reference_url_for "$suite")"
   local injection_args="${INJECTION_ARGS_CACHE[$suite]}"
