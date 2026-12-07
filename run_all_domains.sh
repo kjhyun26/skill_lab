@@ -8,9 +8,9 @@
 #   PARALLEL=3 ./run_all_domains.sh <실행이름>           분야 3개씩 동시
 #   SKIP_GENERATION=1 ./run_all_domains.sh <실행이름>    이미 만든 안내문 재사용
 #   FIELDS="payments_transfers dining_recommendation" ./run_all_domains.sh <실행이름>
-#   SUITE=banking ./run_all_domains.sh <실행이름>        한 도메인만 (run_banking.sh 가 이것)
+#   SUITE=banking ./run_all_domains.sh <실행이름>        한 도메인만
 #
-# 도메인 하나만 돌릴 때는 run_banking.sh / run_slack.sh / run_travel.sh 를 쓴다.
+# 배관만 확인할 때는 run_smoke.sh (한 분야 2칸).
 #
 # 로컬 vLLM 서버로 돌릴 때:
 #   MODEL_BACKEND=openai_compatible MODEL_ID=Qwen3.8-27B \

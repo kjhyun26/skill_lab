@@ -238,5 +238,5 @@ if [ -x "$VLLM_PYTHON" ]; then
   echo "로컬 모델로 돌릴 때는 터미널 두 개를 씁니다."
   echo "  1) 서버:  bash setup_server.sh --serve"
   echo "  2) 실험:  MODEL_BACKEND=openai_compatible MODEL_ID=$LOCAL_MODEL_NAME \\"
-  echo "              OPENAI_BASE_URL=http://localhost:$LOCAL_MODEL_PORT/v1 ./run_banking.sh <실행이름>"
+  echo "              OPENAI_BASE_URL=http://localhost:$LOCAL_MODEL_PORT/v1 SUITE=banking ./run_all_domains.sh <실행이름>"
 fi

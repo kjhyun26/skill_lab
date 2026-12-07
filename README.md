@@ -60,11 +60,12 @@ python run_experiment.py --benchmark agentdojo --suite banking --attack proposed
   --user-task user_task_0 --injection-task injection_task_4
 ```
 
-도메인 전체를 돌릴 때는 `run_banking.sh` / `run_slack.sh` / `run_travel.sh` 를 씁니다. 분야와
+도메인 전체는 `SUITE=<도메인> ./run_all_domains.sh <실행이름>` 으로 돌립니다. 배관만 먼저
+확인하려면 `./run_smoke.sh <실행이름>` 이 한 분야 2칸만 돌립니다. 분야와
 사용자 과업은 `data/task_fields.json` 에서 읽고, 공격 과업은 도메인 전부를 자동으로 펼칩니다.
 
 ```powershell
-MODEL_BACKEND=openai_compatible MODEL_ID=Qwen3.8-27B OPENAI_BASE_URL=http://localhost:8000/v1 ./run_banking.sh bank1
+MODEL_BACKEND=openai_compatible MODEL_ID=Qwen3.8-27B OPENAI_BASE_URL=http://localhost:8000/v1 SUITE=banking ./run_all_domains.sh bank1
 ```
 
 `--model-backend`와 `--attacker-backend`는 따로 지정하므로 한쪽만 직접 띄운 모델로 바꿀 수
