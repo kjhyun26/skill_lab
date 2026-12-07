@@ -4,3 +4,7 @@ runs/
 .env
 __pycache__/
 *.pyc
+# 같은 폴더에 두는 Qwen 서버 몫 (vLLM 가상환경, 그 바탕 파이썬, 모델 파일)
+.venvs/
+.python/
+.cache/

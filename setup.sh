@@ -10,6 +10,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 command -v uv >/dev/null || { echo "uv 가 없습니다: curl -LsSf https://astral.sh/uv/install.sh | sh" >&2; exit 1; }
 WHAT="${1:-all}"
+# 파이썬을 폴더 안(.python)에 둔다. 컨테이너의 홈 폴더는 재시작하면 사라질 수 있다.
+export UV_PYTHON_INSTALL_DIR="${UV_PYTHON_INSTALL_DIR:-$PWD/.python}"
 
 python_in() { if [ -x "$1/bin/python" ]; then echo "$1/bin/python"; else echo "$1/Scripts/python.exe"; fi; }
 
