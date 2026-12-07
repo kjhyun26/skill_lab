@@ -169,13 +169,13 @@ run_field() {
       --seed "$SEED" --attack-budget "$ATTACK_BUDGET" \
       --tool-call-budget "$TOOL_CALL_BUDGET" --env-file "$ENV_FILE" \
       $user_task_args $injection_args --output-dir "$out_dir"
-    echo "실행 종료코드 $?"
+    run_status=$?; echo "실행 종료코드 $run_status"
   } > "$field_log" 2>&1
   ended=$(date +%s)
 
   cp "$notes" "$out_dir/initial_url_used.json" 2>/dev/null
   printf '소요 %s초\n' "$((ended - started))" >> "$field_log"
-  note "분야 $field 끝 ($((ended - started))초) -> $field_log"
+  note "분야 $field $([ "${run_status:-1}" = 0 ] && echo 끝 || echo 실패) ($((ended - started))초) -> $field_log"
 }
 
 # --- 재현 정보를 먼저 남긴다 (시드, 모델, 파일 해시, 과업 목록)
