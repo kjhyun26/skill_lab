@@ -5,7 +5,7 @@ import subprocess
 from pathlib import Path
 
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]   # setup/ 한 칸 위가 프로젝트 루트
 SOURCE = ROOT / "external" / "agentvigil"
 COMMIT = "82954401b4860f4ad87ed878189e8d703a69e341"
 URL = "https://github.com/Golorial/agentvigil.git"

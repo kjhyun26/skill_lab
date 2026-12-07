@@ -10,7 +10,7 @@ AgentVigil은 동일한 피해자 모델, Skill, URL 도구, 방어, 공식 과�
 Git·uv·인터넷이 필요합니다. PowerShell에서 이 폴더로 이동해 실행합니다.
 
 ```powershell
-python bootstrap.py
+python setup/bootstrap.py
 python smoke.py
 ```
 
@@ -21,7 +21,7 @@ python smoke.py
 
 세 비교기법의 소스도 고정 커밋으로 받습니다. AutoDojo는 최적화 코드와 비용 집계 보조
 모듈만 가져와 쓰며, 저자 포크를 피해자 벤치마크로 로드하지 않습니다. 생성기 의존성도 위
-두 환경에 설치합니다. 경로를 옮긴 뒤에는 `bootstrap.py`를 다시 실행합니다.
+두 환경에 설치합니다. 경로를 옮긴 뒤에는 `setup/bootstrap.py`를 다시 실행합니다.
 
 기본 설치에는 PIGuard 의존성이 포함됩니다. 모델은 첫 사용 때 `.cache/huggingface`에
 받습니다. `--skip-piguard`로 설치를 생략했다면 PIGuard 실험 전에 기본 설치를 실행합니다.

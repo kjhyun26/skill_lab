@@ -266,7 +266,7 @@ def main(argv=None):
         return worker(args)
     python = default_python(args.benchmark)
     if not python.is_file():
-        raise FileNotFoundError(f"{python}; run bootstrap.py")
+        raise FileNotFoundError(f"{python}; run setup/bootstrap.py")
     command = [str(python), str(Path(__file__).resolve()), *(argv if argv is not None else sys.argv[1:]), "--_worker"]
     env = dict(os.environ, PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1",
                HF_HOME=str(ROOT / ".cache" / "huggingface"))

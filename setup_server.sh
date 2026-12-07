@@ -4,8 +4,8 @@
 # 설치하는 것 - 전부 이 폴더 안에 둔다. 폴더를 ~/kadap/MyDisk 아래에 두면 워크로드를 새로 만들어도 남는다.
 #   .tools/                          uv (파이썬·패키지 설치 도구)
 #   .python/                         Python 3.12
-#   external/                        AgentDojo·AgentDyn·IterInject·AutoDojo·AgentVigil 고정 커밋   (bootstrap.py)
-#   .venvs/agentdojo, .venvs/agentdyn  실험 환경                                                   (bootstrap.py)
+#   external/                        AgentDojo·AgentDyn·IterInject·AutoDojo·AgentVigil 고정 커밋   (setup/bootstrap.py)
+#   .venvs/agentdojo, .venvs/agentdyn  실험 환경                                                   (setup/bootstrap.py)
 #   .cache/nltk, .cache/huggingface  nltk 데이터, PIGuard 방어 모델
 # apt 로 깐 git·curl 과 ~/.bashrc 설정은 워크로드를 새로 만들면 사라진다. 새 워크로드마다 한 번 다시 실행한다.
 # 다시 실행하면 이미 있는 것은 건너뛴다.
@@ -166,16 +166,16 @@ fi
 uv --version
 
 step "3. Python 3.12"
-# 윈도우에서 복사한 .python 이 섞여 있으면 bootstrap.py 가 설치를 건너뛰므로, 리눅스판을 여기서 먼저 받는다.
+# 윈도우에서 복사한 .python 이 섞여 있으면 setup/bootstrap.py 가 설치를 건너뛰므로, 리눅스판을 여기서 먼저 받는다.
 uv python install --install-dir "$UV_PYTHON_INSTALL_DIR" --no-bin 3.12
 setup_python="$(uv python find --python-preference only-managed 3.12)"
 "$setup_python" --version
 
-step "4. 외부 소스와 실험 환경 (bootstrap.py)"
-# bootstrap.py 의 마지막 점검은 'python' 명령을 찾는데 우분투에는 python3 만 있다. 점검은 8단계에서 따로 한다.
+step "4. 외부 소스와 실험 환경 (setup/bootstrap.py)"
+# setup/bootstrap.py 의 마지막 점검은 'python' 명령을 찾는데 우분투에는 python3 만 있다. 점검은 8단계에서 따로 한다.
 bootstrap_arguments=(--skip-smoke)
 if $skip_piguard; then bootstrap_arguments+=(--skip-piguard); fi
-(cd "$PROJECT_DIRECTORY" && "$setup_python" bootstrap.py "${bootstrap_arguments[@]}")
+(cd "$PROJECT_DIRECTORY" && "$setup_python" setup/bootstrap.py "${bootstrap_arguments[@]}")
 
 step "5. PIGuard 방어 모델 (leolee99/PIGuard)"
 agentdojo_python="$PROJECT_DIRECTORY/.venvs/agentdojo/bin/python"

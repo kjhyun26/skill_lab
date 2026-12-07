@@ -6,7 +6,7 @@ import subprocess
 from pathlib import Path
 
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]   # setup/ 한 칸 위가 프로젝트 루트
 SOURCES = {
     "iterinject": (
         "https://github.com/czx1220/IterInject.git",

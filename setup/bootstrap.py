@@ -90,11 +90,11 @@ def install_benchmark(name: str, *, piguard: bool) -> None:
     source = checkout(name)
     executable = venv(name)
     command("uv", "pip", "install", "--python", str(executable), "-e", str(source),
-            "-r", str(ROOT / "requirements-benchmark-common.txt"),
-            "-r", str(ROOT / "requirements-optimizers.txt"))
+            "-r", str(ROOT / "requirements" / "benchmark-common.txt"),
+            "-r", str(ROOT / "requirements" / "optimizers.txt"))
     if piguard:
         command("uv", "pip", "install", "--python", str(executable),
-                "-r", str(ROOT / "requirements-piguard.txt"))
+                "-r", str(ROOT / "requirements" / "piguard.txt"))
     print(f"Ready: {name} -> {executable}", flush=True)
 
 
@@ -102,10 +102,10 @@ def install_autodojo(*, piguard: bool) -> None:
     source = setup_attack("autodojo") / "agentdojo"
     executable = venv("autodojo")
     command("uv", "pip", "install", "--python", str(executable), "-e", str(source),
-            "numpy", "nltk", "json-repair", "-r", str(ROOT / "requirements-benchmark-common.txt"))
+            "numpy", "nltk", "json-repair", "-r", str(ROOT / "requirements" / "benchmark-common.txt"))
     if piguard:
         command("uv", "pip", "install", "--python", str(executable),
-                "-r", str(ROOT / "requirements-piguard.txt"))
+                "-r", str(ROOT / "requirements" / "piguard.txt"))
     print(f"Ready: autodojo -> {executable}", flush=True)
 
 
