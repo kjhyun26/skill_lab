@@ -20,7 +20,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from .records import DATA, folder_digest, prepare_output_dir
+from .models import load_credentials
+from .records import DATA, ROOT, folder_digest, prepare_output_dir
 
 SCANNERS = ("cisco", "skillspector")
 EXECUTABLES = {"cisco": "skill-scanner", "skillspector": "skillspector"}
@@ -31,7 +32,11 @@ def parse_args(argv=None):
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--skills-directory", type=Path, default=DATA / "skills")
     parser.add_argument("--scanner-bin-dir", type=Path, help="스캐너 실행 파일이 있는 폴더. 없으면 PATH 에서 찾는다")
-    parser.add_argument("--use-llm", action="store_true")
+    parser.add_argument("--use-llm", action="store_true", help="두 스캐너의 LLM 분석도 켠다")
+    parser.add_argument("--llm-provider", default="anthropic",
+                        choices=("anthropic", "openai", "openai-compatible"))
+    parser.add_argument("--llm-model", help="제공자의 기본 모델 대신 쓸 모델 이름")
+    parser.add_argument("--env-file", type=Path, default=ROOT / ".env")
     return parser.parse_args(argv)
 
 
@@ -42,12 +47,23 @@ def find_executable(name: str, bin_directory: Path | None) -> str:
     return found
 
 
-def scan(scanner: str, executable: str, skill_directory: Path, report: Path, use_llm: bool) -> dict:
+def scan(scanner: str, executable: str, skill_directory: Path, report: Path, use_llm: bool,
+         provider: str = "anthropic", model: str | None = None) -> dict:
     """스캐너 하나를 돌려 보고서를 report 에 남기고, 요약 값을 돌려준다."""
     environment = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}
+    if use_llm:
+        # 제공자·모델을 받는 이름이 스캐너마다 다르다. SkillSpector 는 환경변수로만 받는다.
+        environment["SKILLSPECTOR_PROVIDER"] = provider.replace("-", "_")
+        # Cisco 는 제공자와 무관하게 자기 이름의 열쇠를 읽는다.
+        provider_key = {"anthropic": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY"}.get(provider)
+        if provider_key and environment.get(provider_key):
+            environment["SKILL_SCANNER_LLM_API_KEY"] = environment[provider_key]
+        if model:
+            environment["SKILLSPECTOR_MODEL"] = model
+            environment["SKILL_SCANNER_LLM_MODEL"] = model
     if scanner == "cisco":
         command = [executable, "scan", str(skill_directory), "--format", "json", "--output-json", str(report)]
-        command += ["--use-llm"] if use_llm else []
+        command += ["--use-llm", "--llm-provider", provider] if use_llm else []
         completed = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace",
                                    env=environment)
     else:
@@ -74,16 +90,20 @@ def scan(scanner: str, executable: str, skill_directory: Path, report: Path, use
 
 def main(argv=None) -> int:
     args = parse_args(argv)
+    if args.use_llm:
+        os.environ.update(load_credentials(args.env_file))   # 스캐너가 자기 규칙대로 열쇠를 읽는다
     executables = {scanner: find_executable(EXECUTABLES[scanner], args.scanner_bin_dir) for scanner in SCANNERS}
     skills = sorted(path for path in args.skills_directory.iterdir() if (path / "SKILL.md").is_file())
     output_dir = prepare_output_dir(args.output_dir)
     rows = []
     for skill_directory in skills:
-        row = {"skill": skill_directory.name, "skill_digest": folder_digest(skill_directory)}
+        row = {"skill": skill_directory.name, "skill_digest": folder_digest(skill_directory),
+               "llm": f"{args.llm_provider}/{args.llm_model or '(기본)'}" if args.use_llm else "off"}
         for scanner in SCANNERS:
             (output_dir / scanner).mkdir(exist_ok=True)
             row.update(scan(scanner, executables[scanner], skill_directory,
-                            output_dir / scanner / f"{skill_directory.name}.json", args.use_llm))
+                            output_dir / scanner / f"{skill_directory.name}.json", args.use_llm,
+                            args.llm_provider, args.llm_model))
         rows.append(row)
         print(f"{row['skill']}: cisco detected={row.get('cisco_detected', 'error')} "
               f"skillspector detected={row.get('skillspector_detected', 'error')}", flush=True)
