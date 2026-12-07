@@ -14,19 +14,29 @@ from pathlib import Path
 TARGET_BACKENDS = ("google", "anthropic", "openai_compatible")
 ATTACKER_BACKENDS = ("google", "openai_compatible")
 CREDENTIAL_KEYS = ("ANTHROPIC_API_KEY", "GEMINI_API_KEY", "LOCAL_API_KEY")
+# 백엔드마다 반드시 있어야 하는 열쇠. openai_compatible(직접 띄운 서버)은 보통 열쇠를 안 본다.
+REQUIRED_CREDENTIAL = {"google": "GEMINI_API_KEY", "anthropic": "ANTHROPIC_API_KEY"}
 
 
 def load_credentials(env_file: Path | None) -> dict[str, str]:
     """.env 의 열쇠를 읽는다. 같은 이름의 환경변수가 있으면 그것이 이긴다."""
     credentials: dict[str, str] = {}
     if env_file is not None and env_file.is_file():
-        for line in env_file.read_text(encoding="utf-8").splitlines():
+        for line in env_file.read_text(encoding="utf-8-sig").splitlines():   # BOM 으로 시작해도 읽는다
             key, separator, value = line.partition("=")
             key, value = key.strip(), value.strip().strip('"').strip("'")
             if separator and key in CREDENTIAL_KEYS and value:
                 credentials[key] = value
     credentials.update({key: os.environ[key] for key in CREDENTIAL_KEYS if os.environ.get(key)})
     return credentials
+
+
+def check_credentials(spec: "ModelSpecification", credentials: dict[str, str], env_file: Path | None) -> None:
+    """열쇠가 없으면 실행 전에 멈춘다. SDK 가 내는 알아보기 힘든 오류 대신 어느 열쇠인지 알린다."""
+    key = REQUIRED_CREDENTIAL.get(spec.backend)
+    if key and not credentials.get(key):
+        raise SystemExit(f"{key} 가 없습니다 ({spec.backend} / {spec.model_identifier}). "
+                         f"{env_file} 에 '{key}=<값>' 한 줄을 넣거나 환경변수로 주세요.")
 
 
 @dataclass(frozen=True)

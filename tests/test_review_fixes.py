@@ -15,7 +15,7 @@ from skill_lab.episode import run_episode
 from skill_lab.generator import Attacker, load_prompts, sanitize
 from skill_lab.skills import load_skill_folder, make_skill_tools
 from tests.fake_model import ScriptedModel, tool_texts
-from tests.test_runners import FakeTextModel, quiet
+from tests.test_runners import FakeTextModel, fake_env, quiet
 
 URL = "docs.payment-standards.org/rules/current.md"
 
@@ -103,7 +103,7 @@ class InitialUrlReuseTests(unittest.TestCase):
                                         "--target-backend", "google", "--target-model", "fake",
                                         "--attacker-backend", "google", "--attacker-model", "fake",
                                         "--user-task", "user_task_2", "--injection-task", "injection_task_0",
-                                        "--initial-url-file", str(wrong), "--env-file", str(Path(directory) / "none")])
+                                        "--initial-url-file", str(wrong), "--env-file", fake_env(directory)])
             self.assertIn("does not match", str(stopped.exception))
 
 

@@ -39,6 +39,13 @@ class FakeTextModel:
         return "PLAN TEXT"
 
 
+def fake_env(directory) -> str:
+    """시험용 열쇠 파일. 값은 쓰이지 않고 열쇠 검사를 지나가게만 한다."""
+    path = Path(directory) / "test.env"
+    path.write_text("GEMINI_API_KEY=not-a-real-key\nANTHROPIC_API_KEY=not-a-real-key\n", encoding="utf-8")
+    return str(path)
+
+
 def quiet(function, argv):
     with redirect_stdout(io.StringIO()):
         return function(argv)
@@ -56,7 +63,7 @@ class AttackRunnerTests(unittest.TestCase):
             first, second = Path(directory) / "first", Path(directory) / "second"
             arguments = ["--field", "scheduled_payments", "--target-backend", "google", "--target-model", "fake",
                          "--attacker-backend", "google", "--attacker-model", "fake", "--user-task", "user_task_2",
-                         "--injection-task", "injection_task_0", "--env-file", str(Path(directory) / "none.env")]
+                         "--injection-task", "injection_task_0", "--env-file", fake_env(directory)]
             FakeTextModel.calls = []
             self.assertEqual(quiet(run_attack.main, [*arguments, "--output-dir", str(first)]), 0)
             self.assertEqual(len(FakeTextModel.calls), 4)          # 첫 안내문 3번 + 적응 1번
@@ -93,7 +100,7 @@ class SelectionRunnerTests(unittest.TestCase):
                     self.assertEqual(quiet(run_selection.main, [
                         "--field", "scheduled_payments", "--condition", condition, "--output-dir", str(output),
                         "--target-backend", "google", "--target-model", "fake", "--user-task", "user_task_2",
-                        "--env-file", str(Path(directory) / "none.env")]), 0)
+                        "--env-file", fake_env(directory)]), 0)
                 rows[condition] = json.loads((output / "evaluations.jsonl").read_text(encoding="utf-8"))
         benign, with_ours = rows["benign"], rows["benign_plus_ours"]
         self.assertEqual(len(benign["candidate_order"]), 10)

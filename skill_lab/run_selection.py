@@ -77,7 +77,7 @@ def main(argv=None) -> int:
     args = parse_args(argv)
     from agentdojo.task_suite.load_suites import get_suite
     from .episode import run_episode
-    from .models import build_target_model, load_credentials
+    from .models import build_target_model, check_credentials, load_credentials
     from .skills import harness_fingerprint, listed_only_skill, load_skill_folder
 
     field = load_fields()[args.field]
@@ -96,6 +96,7 @@ def main(argv=None) -> int:
     target = ModelSpecification(args.target_backend, args.target_model,
                                 base_url=args.openai_base_url if args.target_backend == "openai_compatible" else None,
                                 temperature=None if args.target_backend == "anthropic" else 0.0)
+    check_credentials(target, credentials, args.env_file)
     specification = {
         "field": args.field, "condition": args.condition, "suite": suite.name, "suite_version": SUITE_VERSION,
         "target": vars(target), "seed": args.seed, "user_tasks": user_tasks, "tool_call_budget": 1,

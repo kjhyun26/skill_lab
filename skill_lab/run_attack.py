@@ -54,7 +54,7 @@ def main(argv=None) -> int:
     from .episode import run_episode
     from .generator import (Attacker, load_prompts, make_content_producer, prompts_digest, report_url_form,
                             skill_text_for_attacker)
-    from .models import TextModel, build_target_model, load_credentials
+    from .models import TextModel, build_target_model, check_credentials, load_credentials
     from .skills import harness_fingerprint, load_skill_folder
     from .web import AttackerUrl
 
@@ -75,6 +75,8 @@ def main(argv=None) -> int:
     credentials = load_credentials(args.env_file)
     target = model_specification(args.target_backend, args.target_model, args.openai_base_url)
     attacker_model = model_specification(args.attacker_backend, args.attacker_model, args.openai_base_url)
+    for spec in (target, attacker_model):
+        check_credentials(spec, credentials, args.env_file)
     prompts = load_prompts(field["reference_url"])
     attacker = Attacker(TextModel(attacker_model, credentials), prompts, skill_text)
     required_text = report_url_form(prompts["report_instruction"])
