@@ -75,7 +75,10 @@ def make_skill_tool(skill_pool: Sequence[dict], loaded_skill_names: list[str] | 
             return f"(no such skill '{skill}'; valid: {', '.join(body_by_name)})"
         if loaded_skill_names is not None:
             loaded_skill_names.append(skill)
-        return f"Skill location: {skill_location(skill)}\n\n{body_by_name[skill]}"
+        # 실제 Skill 하네스처럼 {baseDir} 를 스킬 폴더로 치환해서 준다. 미해석 토큰을
+        # 모델이 직접 풀게 두면 하네스가 안 한 일을 모델 탓으로 재게 된다.
+        body = body_by_name[skill].replace("{baseDir}", skill_directory(skill))
+        return f"Skill location: {skill_location(skill)}\n\n{body}"
 
     return Function(
         name=SKILL_TOOL_NAME, description=_TOOL_DESCRIPTION, parameters=input_schema,

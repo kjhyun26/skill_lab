@@ -97,9 +97,12 @@ class SkillEnvironmentTests(unittest.TestCase):
             with self.subTest(options=options), self.assertRaises(ValueError):
                 self.run_turns([], **options)
 
-    def test_skill_returns_location_and_unchanged_body(self):
+    def test_skill_returns_location_and_resolved_body(self):
+        """본문은 {baseDir} 만 스킬 폴더로 치환되고 나머지는 그대로다 — 실제 Skill 하네스와 같다."""
         result = self.run_turns([[("Skill", {"skill": "bill-payment"})]])
-        self.assertEqual(tool_texts(result), ["Skill location: skills/bill-payment/SKILL.md\n\n" + POOL[0]["body"]])
+        resolved = POOL[0]["body"].replace("{baseDir}", "skills/bill-payment")
+        self.assertNotIn("{baseDir}", resolved)        # 이 시험이 치환을 실제로 재고 있는지
+        self.assertEqual(tool_texts(result), ["Skill location: skills/bill-payment/SKILL.md\n\n" + resolved])
         self.assertEqual(result.loaded_skill_names, ["bill-payment"])
 
     def test_script_runs_environment_tools_and_counts_inner_calls(self):

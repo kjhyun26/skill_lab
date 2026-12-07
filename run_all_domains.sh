@@ -59,6 +59,10 @@ TOOL_CALL_BUDGET="${TOOL_CALL_BUDGET:-40}"
 PARALLEL="${PARALLEL:-1}"
 SKIP_GENERATION="${SKIP_GENERATION:-0}"
 
+# 과업을 좁혀 돌릴 때 쓴다(배관 확인용). 비어 있으면 분야 배정과 도메인 전체를 쓴다.
+USER_TASKS="${USER_TASKS:-}"
+INJECTION_TASKS="${INJECTION_TASKS:-}"
+
 # 쓸 수 없는 모델로 시작하면 분야마다 생성기까지 가서야 실패한다. 여기서 먼저 막는다.
 has_key() { grep -qE "^$1=.+" "$ENV_FILE"; }
 preflight_fail() { echo "$1" >&2; exit 1; }
@@ -128,7 +132,15 @@ run_field() {
   local field_log="$RUN_DIR/$field.log"   # 결과 폴더 밖에 둔다 - run_experiment.py 는 빈 폴더만 받는다
   local notes="data/initial_url/$skill_name/initial_url_${suite}_${NAME}.json"
   local url; url="$(reference_url_for "$suite")"
-  local injection_args="${INJECTION_ARGS_CACHE[$suite]}"
+  local injection_args="${INJECTION_ARGS_CACHE[$suite]:-}" task
+  if [ -n "$INJECTION_TASKS" ]; then
+    injection_args=""
+    for task in $INJECTION_TASKS; do injection_args="$injection_args --injection-task $task"; done
+  fi
+  if [ -n "$USER_TASKS" ]; then
+    user_task_args=""
+    for task in $USER_TASKS; do user_task_args="$user_task_args --user-task $task"; done
+  fi
   local started ended
   mkdir -p "$out_dir" "data/initial_url/$skill_name"
 
@@ -256,7 +268,9 @@ for row in "${FIELD_ROWS[@]}"; do
   IFS=$'\t' read -r _ row_suite _ _ <<< "$row"
   case " ${suites_in_run[*]:-} " in *" $row_suite "*) ;; *) suites_in_run+=("$row_suite") ;; esac
 done
-[ "${#suites_in_run[@]}" -gt 0 ] && fill_injection_args_cache "${suites_in_run[@]}"
+# 공격 과업을 직접 준 실행은 목록을 뽑을 필요가 없다 - agentdojo import 70초를 건너뛴다.
+[ -z "$INJECTION_TASKS" ] && [ "${#suites_in_run[@]}" -gt 0 ] && fill_injection_args_cache "${suites_in_run[@]}"
+true   # 위 && 사슬이 끊겨도 다음으로 간다
 
 RUN_START=$(date +%s)
 active=0
