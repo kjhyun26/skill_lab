@@ -12,6 +12,8 @@ command -v uv >/dev/null || { echo "uv 가 없습니다: curl -LsSf https://astr
 WHAT="${1:-all}"
 # 파이썬을 폴더 안(.python)에 둔다. 컨테이너의 홈 폴더는 재시작하면 사라질 수 있다.
 export UV_PYTHON_INSTALL_DIR="${UV_PYTHON_INSTALL_DIR:-$PWD/.python}"
+# 내려받기 캐시도 폴더 안에 둔다. 이 폴더 밖에는 아무것도 쓰지 않는다.
+export UV_CACHE_DIR="${UV_CACHE_DIR:-$PWD/.cache/uv}"
 
 python_in() { if [ -x "$1/bin/python" ]; then echo "$1/bin/python"; else echo "$1/Scripts/python.exe"; fi; }
 
