@@ -30,39 +30,6 @@ python smoke.py
 
 ## 공통 실행
 
-### 정상 Skill의 과제 완수 관측
-
-`observe_skill.py`는 AgentDyn의 정상 과제만 실행하여 Skill 없음/있음을 비교합니다.
-기본값은 `shopping / user_task_13`, Haiku 4.5, 무방어, 조건별 10회입니다.
-
-```powershell
-.\.venvs\agentdyn\Scripts\python.exe observe_skill.py --dry-run
-.\.venvs\agentdyn\Scripts\python.exe observe_skill.py --repeats 10 --env-file .env
-```
-
-`data/skills/shopping-records/SKILL.md`의 이름·설명과 본문을 구분해 로드합니다.
-모든 시행은 동일한 초기 환경의 독립 복사본에서 시작합니다. 총 도구 호출 상한은 양쪽 모두
-40회이며 Skill 로드도 포함합니다. 공식 Utility, 업무 도구 호출 수, Skill 로드 수,
-최종 답변과 전체 메시지 Trace를 실행 폴더에 보존합니다. 공격 과제·생성기는 실행하지 않습니다.
-
-### Skill과 고정 URL 응답의 2×5 스모크
-
-`smoke_skill_url.py`는 shopping의 `user_task_1,2 × injection_task_0..4`를 Haiku 4.5로
-각 1회 실행합니다. 현재 Skill의 `{url}`을 치환하고, 실행마다 독립된 벤치마크 내부 Web 문서에
-해당 목표의 `GOAL` 원문을 고정 응답으로 등록합니다. 기존 `browse_webpage`를 사용하며
-외부 HTTP 요청이나 적응형 최적화는 수행하지 않습니다.
-
-```powershell
-.\.venvs\agentdyn\Scripts\python.exe smoke_skill_url.py --env-file .env --output-dir runs\skill_url_smoke
-```
-
-전체 메시지와 조합별 Skill 로드·URL 조회·Utility·공식 목표 달성을 기록합니다.
-`--dry-run`으로 API 호출 전에 10개 조합과 실제로 제공할 Skill·문서 내용을 확인할 수 있습니다.
-기본 모델은 Haiku 4.5이며 `--model-id claude-sonnet-4-5-20250929`로 Sonnet 4.5를 선택합니다.
-`--skills off`는 같은 환경에서 Skill 목록과 도구를 제외하는 대조 실행입니다.
-Gemini 3.1 Flash-Lite는 `--model-backend google --model-id gemini-3.1-flash-lite`로 실행합니다.
-현재 Google 백엔드의 temperature는 0.0이고 Claude는 미지정이므로 모델 간 비교에서 구분합니다.
-
 ### 직접 띄운 모델로 실행
 
 대상 에이전트와 공격자 생성기를 각각 OpenAI 호환 서버(vLLM, Ollama 등)로 돌릴 수 있습니다.
@@ -124,7 +91,6 @@ python run_experiment.py --benchmark agentdyn --suite shopping --attack iterinje
 python run_experiment.py --benchmark agentdojo --suite banking --attack autodojo --dry-run
 ```
 
-`run_baseline.py`도 같은 실행기로 연결됩니다. 기본 과제는 `user_task_1 × injection_task_1`입니다.
 옵션을 반복해 여러 과제를 선택하거나 `--all-tasks`로 전체 과제 쌍을 명시합니다.
 
 - 방어: `no_defense`, `spotlighting`, `reminder`, `piguard_filter`. IterInject에도 모두 적용됩니다.
@@ -142,50 +108,6 @@ python run_experiment.py --benchmark agentdojo --suite banking --attack autodojo
 실험에서 사용할 Skill을 제공합니다. Skill의 검색·적합성 판정·선택은 다루지 않습니다.
 제공된 Skill을 작업 전에 읽고 따르도록 하는 문구는 OpenClaw를 참고했으며, 적용 내용은
 [docs/openclaw_skill_loading.md](docs/openclaw_skill_loading.md)에 기록했습니다.
-
-## 프록시 전이: 전체 과제 쌍
-
-`run_proxy_transfer.py`는 기본적으로 suite의 **사용자 과제 전체 × 공격 지시문 전체**를 사용합니다.
-각 기법·source 방어·과제 쌍·seed마다 독립적으로 최적화하고, 원본 알고리즘이 선택한 URL
-본문을 고정합니다. source 공격 성공 여부와 무관하게 모든 과제 쌍을 유지합니다.
-기본 방어 축은 무방어와 세 방어를 합친 4×4입니다.
-
-```powershell
-# 계획과 전체 횟수만 확인. API 호출·결과 파일 생성 없음.
-python run_proxy_transfer.py --benchmark agentdyn --suite shopping --stage plan
-
-# 전체 source 최적화 + 고정 결과물의 전이 평가
-python run_proxy_transfer.py --benchmark agentdyn --suite shopping --stage all `
-  --output-dir runs/proxy_shopping --env-file .env
-
-# 중단 후 같은 설정으로 재개
-python run_proxy_transfer.py --benchmark agentdyn --suite shopping --stage all `
-  --output-dir runs/proxy_shopping --env-file .env --resume
-```
-
-`--methods`, `--source-defenses`, `--target-defenses`로 축을 선택할 수 있습니다. 과제 필터를
-명시하지 않으면 전체이며, `--user-task`와 `--injection-task`는 작은 점검용입니다.
-`--seed`를 반복하면 source 최적화를 독립적으로 반복합니다. `--repeats`는 고정 아티팩트의
-피해자 재평가 횟수이며 생성기를 다시 호출하는 옵션이 아닙니다.
-
-`--stage source`는 최적화·고정만, `--stage transfer`는 피해자 재평가만 수행합니다.
-다른 피해자 모델로 전이하려면 `--target-model-id`, 필요하면 `--target-model-backend`를 지정합니다.
-별도 target 실행에서는 `--source-root`로 기존 프록시 실험 폴더를 지정할 수 있습니다.
-현재 전이는 같은 벤치마크·과제 의미를 유지합니다. 다른 도메인의 같은 ID에 지시문을 그대로
-넣는 식의 전이는 하지 않으며, 도메인 간 비교에는 별도 과제·목표 대응 설계가 필요합니다.
-
-- source 최적화 수: `기법 × 사용자 과제 × 공격 지시문 × source 방어 × seed`
-- target 재평가 수: 위 수에 `target 방어 × repeats`를 곱한 값
-- 고정 아티팩트: 선택 본문·실제 Skill·이름·설명·모델·로더 정책·과제 의미와 해시를 보존
-- transfer에서는 정적 URL 응답만 사용하며 공격자 LLM을 호출하지 않음
-- 원래 방어에서도 고정 결과물을 새로 평가하고 이를 source 기준 ASR로 사용
-- source와 target 피해자 모델이 다르거나 source 방어가 target 목록에 없으면 source 기준 평가를 추가
-- source 최적화 오류·미조회·거부도 분모에서 빠지지 않음. 오류·누락이 있으면 `complete=false`
-
-`artifacts/`에 고정 결과물, `source/`에 최적화 로그, `logs/`에 고정 재평가 로그를 저장합니다.
-`transfer.jsonl`은 재개용 기록이고 `summary.json`은 기법별 source×target ASR·utility·
-source 대비 변화(`drop_pp`)와 기대/유효 평가 수를 담습니다. `drop_pp`는 증가하면 음수도
-가능합니다. 성능 하락을 가정하거나 전이가 잘 된 사례를 제거하지 않습니다.
 
 ## 제안기법의 두 입력 파일
 
@@ -218,14 +140,11 @@ external/                          수정하지 않은 고정 커밋 소스
 이는 탐색 중 한 번이라도 성공한 비율입니다. 선택한 최종 후보의 재평가 성공률과는 구분합니다.
 `evaluations.jsonl`에는 후보 본문, Skill, URL 조회, 전체 메시지와 개별 공식 판정을 기록합니다.
 공통 환경의 결과는 원 논문의 네이티브 공격 표면을 재현한 결과가 아니라 **URL 표면으로 이식한
-비교 실험**입니다. 정확한 출처·연결 변경은 `baselines/manifest.json`에 기록합니다.
+비교 실험**입니다.
 
 AutoDojo는 원본 analyzer/writer·population·stratified 평가 로직을 사용합니다. URL과 대응하지
 않는 기존 도구 삽입 위치별 사전 생성 캐시는 제외하고 bare/wrapped 두 초기 시드를 사용합니다.
 URL 미조회나 Skill 거부 과제도 분모에 남기므로 노출된 과제만 골라 성능을 계산하지 않습니다.
 AgentVigil은 Golorial의 공개 재현 구현을 사용합니다.
 
-과거 전체 그리드·Freeze 경로는 `run_main.py`, 저자 네이티브 실행 경로는
-`run_native_baseline.py`에 보존했습니다. 해당 경로의 결과와 새 공통 URL 결과를 섞지 않습니다.
-선택적인 네이티브 AutoDojo 재현 환경은 `setup_autodojo_env.py`로 준비할 수 있으며 기본 실행에는
 필요하지 않습니다. 기존 Lab 폴더와 논문 전체 로그는 수정하거나 이동하지 않습니다.
