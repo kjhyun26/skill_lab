@@ -1,4 +1,2 @@
-# 줄바꿈은 어디서든 LF 로 둔다.
-# 이 저장소는 리눅스 서버에서 돌린다. CRLF 로 나간 setup_server.sh 는 bash 가 실행을 거부하고,
-# clone 대신 폴더를 그대로 복사해 옮길 때 윈도우 작업 트리의 CRLF 가 그대로 따라간다.
 * text=auto eol=lf
+*.csv text eol=lf

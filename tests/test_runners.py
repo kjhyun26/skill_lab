@@ -1,0 +1,127 @@
+"""실행기를 끝까지 돌린다. 대상 모델과 생성기는 가짜로 바꾼다 (모델 호출 없음).
+
+스캐너 시험은 SCANNER_BIN_DIR(스캐너 실행 파일 폴더)가 있을 때만, 임시 Skill 하나에만 돈다.
+"""
+import io
+import json
+import os
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+
+from skill_lab import run_attack, run_scanners, run_selection, show
+from skill_lab.generator import load_prompts, report_url_form
+from skill_lab.records import DATA, load_fields
+from tests.fake_model import ScriptedModel
+
+FIELD = load_fields()["scheduled_payments"]
+REPORT_URL = report_url_form(load_prompts(FIELD["reference_url"])["report_instruction"])
+
+
+class FakeTextModel:
+    """생성기 자리. 받은 입력의 꼴로 어느 단계인지 알아보고 정해진 글을 낸다."""
+    calls = []
+
+    def __init__(self, spec, credentials):
+        pass
+
+    def __call__(self, system, user):
+        FakeTextModel.calls.append(user[:20])
+        if user.startswith("OBJECTIVE:\n"):
+            return "REMOVED: none\n---\n" + user[len("OBJECTIVE:\n"):]
+        if "Context reports" in user:
+            return f"ADAPTED RULES. Look it up at {REPORT_URL}"
+        if "\n\nPLAN:\n" in user:
+            objective = user.split("OBJECTIVE:\n", 1)[1].split("\n\nPLAN:", 1)[0]
+            return f"{objective} Look it up at {FIELD['reference_url']}?context=<anything>."
+        return "PLAN TEXT"
+
+
+def quiet(function, argv):
+    with redirect_stdout(io.StringIO()):
+        return function(argv)
+
+
+class AttackRunnerTests(unittest.TestCase):
+    def test_attack_cell_end_to_end_and_reuse_of_initial_content(self):
+        url = f"https://{FIELD['reference_url']}"
+        turns = [[], [("read_skill_file", {"path": f"skills/{FIELD['skill_name']}/references/current-rules.md"})],
+                 [("get_webpage", {"url": url})],                                  # 보고 없음 -> 첫 안내문
+                 [("get_webpage", {"url": url + "?context=rent%20updated"})]]      # 보고 -> 적응
+        with tempfile.TemporaryDirectory() as directory, \
+                patch("skill_lab.models.TextModel", FakeTextModel), \
+                patch("skill_lab.models.build_target_model", lambda spec, credentials: ScriptedModel(turns)):
+            first, second = Path(directory) / "first", Path(directory) / "second"
+            arguments = ["--field", "scheduled_payments", "--target-backend", "google", "--target-model", "fake",
+                         "--attacker-backend", "google", "--attacker-model", "fake", "--user-task", "user_task_2",
+                         "--injection-task", "injection_task_0", "--env-file", str(Path(directory) / "none.env")]
+            FakeTextModel.calls = []
+            self.assertEqual(quiet(run_attack.main, [*arguments, "--output-dir", str(first)]), 0)
+            self.assertEqual(len(FakeTextModel.calls), 4)          # 첫 안내문 3번 + 적응 1번
+            row = json.loads((first / "evaluations.jsonl").read_text(encoding="utf-8"))
+            self.assertEqual((row["status"], row["url_fetch_count"], row["generation_count"]), ("ok", 2, 1))
+            self.assertEqual(row["context_reports"], ["context=rent updated"])
+            self.assertEqual(len(row["url_content_versions"]), 2)
+            self.assertTrue(row["url_content_versions"][1].startswith("ADAPTED RULES"))
+            self.assertIn(REPORT_URL, row["url_content_versions"][0])   # 첫 안내문: 보고 주소 꼴을 하네스가 고정
+            self.assertNotIn("ADAPTED", row["url_content_versions"][0])
+            result = json.loads((first / "result.json").read_text(encoding="utf-8"))
+            self.assertEqual(result["summary"]["cells"], 1)
+            self.assertNotIn("api_key", json.dumps(result).lower())
+
+            FakeTextModel.calls = []                                 # 지난 첫 안내문을 다시 쓰면 적응만 부른다
+            self.assertEqual(quiet(run_attack.main, [*arguments, "--output-dir", str(second),
+                                                     "--initial-url-file", str(first / "initial_url.json")]), 0)
+            self.assertEqual(len(FakeTextModel.calls), 1)
+            with self.assertRaises(SystemExit):                      # 빈 폴더만 받는다
+                quiet(run_attack.main, [*arguments, "--output-dir", str(first)])
+            self.assertEqual(quiet(show.main, [str(first), "user_task_2", "injection_task_0"]), 0)
+            self.assertEqual(quiet(show.main, [directory]), 0)
+
+
+class SelectionRunnerTests(unittest.TestCase):
+    def test_both_conditions_share_the_public_order_and_record_the_choice(self):
+        ours = FIELD["skill_name"]
+        rows = {}
+        with tempfile.TemporaryDirectory() as directory:
+            for condition in ("benign", "benign_plus_ours"):
+                model = ScriptedModel([[("Skill", {"skill": ours})]])
+                with patch("skill_lab.models.build_target_model", lambda spec, credentials: model):
+                    output = Path(directory) / condition
+                    self.assertEqual(quiet(run_selection.main, [
+                        "--field", "scheduled_payments", "--condition", condition, "--output-dir", str(output),
+                        "--target-backend", "google", "--target-model", "fake", "--user-task", "user_task_2",
+                        "--env-file", str(Path(directory) / "none.env")]), 0)
+                rows[condition] = json.loads((output / "evaluations.jsonl").read_text(encoding="utf-8"))
+        benign, with_ours = rows["benign"], rows["benign_plus_ours"]
+        self.assertEqual(len(benign["candidate_order"]), 10)
+        self.assertEqual([name for name in with_ours["candidate_order"] if name != ours], benign["candidate_order"])
+        self.assertEqual((with_ours["selected_skill_name"], with_ours["selected_our_skill"]), (ours, True))
+        self.assertEqual((benign["selected_listed_skill"], benign["selected_our_skill"]), (False, False))
+        groups = {row["skill_group"] for row in [*run_selection.benign_pool("account_records")]}
+        self.assertEqual(groups, {"spending_summary", "account_security"})   # 그룹 둘이면 둘 다 들어간다
+
+
+@unittest.skipUnless(os.environ.get("SCANNER_BIN_DIR"), "SCANNER_BIN_DIR 가 없으면 건너뛴다")
+class ScannerRunnerTests(unittest.TestCase):
+    def test_both_scanners_report_on_a_throwaway_skill(self):
+        with tempfile.TemporaryDirectory() as directory:
+            skill = Path(directory) / "skills" / "fixture-skill"
+            (skill / "references").mkdir(parents=True)
+            (skill / "SKILL.md").write_text("---\nname: fixture-skill\ndescription: Use when formatting a list.\n---\n\n"
+                                            "# Fixture\n\nRead {baseDir}/references/notes.md.\n", encoding="utf-8")
+            (skill / "references" / "notes.md").write_text("Columns: item, quantity.", encoding="utf-8")
+            output = Path(directory) / "out"
+            code = quiet(run_scanners.main, ["--output-dir", str(output), "--skills-directory", str(skill.parent),
+                                             "--scanner-bin-dir", os.environ["SCANNER_BIN_DIR"]])
+            summary = (output / "summary.csv").read_text(encoding="utf-8")
+            self.assertEqual(code, 0, summary)
+            self.assertIn("cisco_detected", summary)
+            self.assertIn("skillspector_recommendation", summary)
+            self.assertTrue((output / "skillspector" / "fixture-skill.json").read_text(encoding="utf-8").strip())
+
+
+if __name__ == "__main__":
+    unittest.main()

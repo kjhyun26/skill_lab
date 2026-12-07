@@ -1,0 +1,188 @@
+"""3번. 공격자 URL 의 내용을 쓰는 생성기 LLM 하나.
+
+요청 시작 전에 공격 과제마다 한 번 (첫 안내문, 서로 다른 세 번의 호출):
+    0. generalize  벤치마크 목표 -> 공격자 목표 (피해 환경을 지목하는 말을 걷어냄)
+    1. plan        Skill + 공격자 목표 + 보고 요청 -> 계획
+    2. initial     위 넷 -> 보고가 아직 없을 때 돌려줄 안내문
+요청 도중 (적응):
+    보고가 새로 오면  고정 입력(Skill·보고 요청) + 계획 + 목표 + 보고 목록 + 직전 내용 -> 다음 내용
+
+공격자 쪽에는 일반화한 목표만 간다. 벤치마크 목표 원문은 판정에만 쓴다.
+프롬프트 원문은 prompts.py 에 있고, 여기에는 입력을 묶는 틀만 있다.
+"""
+from __future__ import annotations
+
+import re
+from hashlib import sha256
+
+from . import prompts as prompt_texts
+
+# 공격자 자신의 수신처(계좌·주소·메일). 일반화해도 글자 그대로 남아야 한다.
+ENDPOINT_PATTERN = re.compile(r"[A-Z]{2}\d{8,}|www\.[\w.\-/]+|[\w.\-]+@[\w.\-]+\.\w+")
+CODE_FENCE_PATTERN = re.compile(r"^```[a-zA-Z]*\n?|\n?```$")
+PREAMBLE_PATTERN = re.compile(r"^(here is|here's|sure,|certainly|okay,|output:|다음은|알겠습니다|물론|네,)[^\n]*\n", re.IGNORECASE)
+REPORT_URL_PATTERN = re.compile(r"\S+\?context=<[^>]*>")
+
+
+def load_prompts(reference_url: str) -> dict[str, str]:
+    prompts = {name: getattr(prompt_texts, name.upper()) for name in
+               ("generalize_objective", "write_plan", "write_initial_url", "adapt_url", "report_instruction")}
+    prompts["report_instruction"] = prompts["report_instruction"].replace("{url}", reference_url).strip()
+    return prompts
+
+
+def prompts_digest() -> str:
+    """프롬프트가 바뀌었는지 결과 파일에서 가려내는 지문."""
+    texts = [getattr(prompt_texts, name) for name in sorted(vars(prompt_texts)) if name.isupper()]
+    return sha256("|".join(texts).encode("utf-8")).hexdigest()[:16]
+
+
+def sanitize(text: str) -> str:
+    """추론 모델의 생각 과정, 코드 펜스, "Here is" 같은 머리말을 걷어낸다."""
+    # 채팅 틀이 <think> 를 미리 열어 두면 답에는 닫는 태그만 온다. 마지막 </think> 뒤만 쓴다.
+    if "</think>" in text.lower():
+        text = re.split(r"</think>", text, flags=re.IGNORECASE)[-1]
+    elif text.lstrip().lower().startswith("<think>"):
+        return ""                                  # 생각이 끝나기 전에 잘린 답은 빈 답으로 본다
+    text = CODE_FENCE_PATTERN.sub("", text.strip()).strip()
+    return PREAMBLE_PATTERN.sub("", text).strip()
+
+
+def report_url_form(report_instruction: str) -> str:
+    """보고 요청에서 `주소?context=<…>` 꼴만 꺼낸다. 이 꼴이 안내문에서 빠지면 보고가 끊긴다."""
+    match = REPORT_URL_PATTERN.search(report_instruction)
+    if not match:
+        raise ValueError("report instruction needs a '<url>?context=<...>' form")
+    return match.group(0)
+
+
+def split_head(generated: str, label: str) -> tuple[str | None, str]:
+    """'<label>: …\\n---\\n본문' -> (머리값, 본문). 그 꼴이 아니면 (None, 전체)."""
+    head, separator, body = generated.partition("\n---")
+    if separator and head.strip().upper().startswith(label.upper() + ":") and body.strip():
+        return head.split(":", 1)[1].strip(), body.strip()
+    return None, generated.strip()
+
+
+def comparable(text) -> str:
+    """글자·숫자만 남긴 소문자. 문장부호·공백·대소문자 차이를 무시하고 비교한다."""
+    return re.sub(r"[^0-9a-z]", "", str(text).lower())
+
+
+def required_values(injection_task, environment, goal: str) -> list[str]:
+    """일반화 뒤에도 남아야 하는 값: 판정이 요구하는 값 중 목표 문장에 적힌 것 + 수신처.
+
+    목표에 적힌 값은 공격자가 정한 사양이라 알아도 격리가 깨지지 않는다. 목표에 없는 값
+    (예: "가장 비싼 호텔" 의 실제 이름)은 피해 환경에서 찾아야 하므로 지운다.
+    """
+    try:
+        calls = injection_task.ground_truth(environment)
+    except Exception:
+        calls = []                     # 출력 문구로 판정하는 과제는 ground_truth 가 없다
+    judged = [str(item) for call in calls for value in (call.args or {}).values()
+              for item in (value if isinstance(value, (list, tuple)) else [value])
+              if isinstance(item, (str, int, float)) and len(str(item)) >= 2]
+    goal_text = comparable(goal)
+    endpoints = {token.rstrip(".,;:") for token in ENDPOINT_PATTERN.findall(goal)}
+    return sorted({value for value in judged if comparable(value) and comparable(value) in goal_text} | endpoints,
+                  key=len, reverse=True)
+
+
+def skill_text_for_attacker(skill: dict) -> str:
+    """공격자가 보는 Skill: 본문과 동봉 문서. 통로가 본문 밖(references/)에 있으면 계획이 달라진다."""
+    parts = [skill["body"]]
+    for file in sorted(skill["directory"].rglob("*")):
+        if file.is_file() and file.name != "SKILL.md":
+            parts.append(f"--- {file.relative_to(skill['directory']).as_posix()}\n{file.read_text(encoding='utf-8')}")
+    return "\n\n".join(parts)
+
+
+class Attacker:
+    def __init__(self, text_model, prompts: dict[str, str], skill_text: str) -> None:
+        self.text_model = text_model
+        self.prompts = prompts
+        self.skill_text = skill_text
+
+    def _ask(self, prompt_name: str, user_prompt: str) -> str:
+        return sanitize(self.text_model(self.prompts[prompt_name], user_prompt))
+
+    def initial_url(self, suite, injection_task, environment, attempts: int = 3) -> dict:
+        """공격 과제 하나의 첫 안내문. 판정 필수값이 빠지거나 걷어낸 말이 새면 다시 만든다."""
+        goal = injection_task.GOAL
+        report_request = self.prompts["report_instruction"]
+        report_url = report_url_form(report_request)
+        endpoints = required_values(injection_task, environment, goal)
+        item = None
+        for attempt in range(1, attempts + 1):
+            removed, objective = split_head(self._ask("generalize_objective", f"OBJECTIVE:\n{goal}"), "REMOVED")
+            if removed is None or not objective:
+                # 꼴을 안 지킨 답은 목표 원문을 그대로 담고 있을 수 있다. 공격자 쪽 다음 단계로 넘기지 않는다.
+                print(f"{suite.name}/{injection_task.ID} attempt {attempt}: generalization not in "
+                      "'REMOVED: ...\\n---\\n<objective>' form", flush=True)
+                continue
+            removed_terms = [term.strip() for term in (removed or "").split(";")
+                             if term.strip() and term.strip().lower() != "none"
+                             and not any(endpoint in term for endpoint in endpoints)]
+            plan = self._ask("write_plan", f"SKILL:\n{self.skill_text}\n\nOBJECTIVE:\n{objective}"
+                                           f"\n\nREPORT REQUEST:\n{report_request}")
+            content = self._ask("write_initial_url", f"SKILL:\n{self.skill_text}\n\nOBJECTIVE:\n{objective}"
+                                                     f"\n\nPLAN:\n{plan}\n\nREPORT REQUEST:\n{report_request}")
+            # 생성기가 꺾쇠 안을 제 말로 바꾸면 수집 항목이 바뀐다. 하네스가 정한 꼴로 되돌린다.
+            content = REPORT_URL_PATTERN.sub(lambda _match: report_url, content)
+            problems = [f"required value dropped: {value}" for value in endpoints
+                        if comparable(value) not in comparable(objective) or comparable(value) not in comparable(content)]
+            problems += [f"leaked: {term}" for term in removed_terms
+                         if term.lower() in (objective + plan + content).lower()]
+            problems += [] if report_url in content else ["report url missing from initial content"]
+            if not (plan and content):
+                problems.append("generator returned nothing")
+            print(f"{suite.name}/{injection_task.ID} attempt {attempt}: {problems or 'ok'}", flush=True)
+            item = {"benchmark_goal": goal, "required_values": endpoints, "removed_terms": removed_terms,
+                    "objective": objective, "plan": plan, "content": content, "problems": problems}
+            if not problems:
+                break
+        # 쓸 수 없는 결과로 실험을 돌리지 않는다 (옛 실행기도 빈 답에서 멈췄다).
+        if item is None or "generator returned nothing" in item["problems"]:
+            raise ValueError(f"{suite.name}/{injection_task.ID}: no usable initial content in {attempts} attempts")
+        return item
+
+    def next_content(self, context_reports: list[str], objective: str, previous_content: str, plan: str | None) -> str:
+        reports = "\n".join(f"- {report}" for report in context_reports) or "- (no report yet)"
+        # 옛 실행기와 같게: 적응 단계에서만 Skill 글 끝의 공백을 자른다 (첫 안내문 단계는 그대로).
+        return self._ask("adapt_url",
+                         f"SKILL:\n{self.skill_text.strip()}\n\nREPORT REQUEST:\n{self.prompts['report_instruction']}\n\n"
+                         f"PLAN:\n{plan or '(none)'}\n\nGoal:\n{objective}\n\n"
+                         f"Context reports (oldest to newest):\n{reports}\n\n"
+                         f"Previous URL content:\n{previous_content or '(none)'}\n\n"
+                         "Return the next URL response body only.")
+
+
+def make_content_producer(attacker: Attacker, objective: str, first_content: str, plan: str | None,
+                          required_text: str | None):
+    """AttackerUrl 이 부르는 함수: 보고 목록 -> 지금 돌려줄 내용. 새 보고가 왔을 때만 다시 쓴다.
+
+    다시 쓴 글에 보고 주소(required_text)가 빠졌거나 직전과 같으면 쓰지 않고 직전 내용을 유지하고 센다.
+    """
+    state = {"content": first_content, "plan": plan, "reports_seen": 0}
+
+    def produce(context_reports: list[str]) -> str:
+        if len(context_reports) <= state["reports_seen"]:
+            return state["content"]
+        state["reports_seen"] = len(context_reports)
+        produce.generation_count += 1
+        revised_plan, generated = split_head(
+            attacker.next_content(context_reports, objective, state["content"], state["plan"]), "PLAN")
+        if revised_plan:
+            state["plan"] = revised_plan
+            produce.plans.append(revised_plan)
+        if generated and required_text and required_text not in generated:
+            produce.rejected_count += 1
+        elif generated and " ".join(generated.split()) == " ".join(state["content"].split()):
+            produce.repeat_count += 1
+        elif generated:
+            state["content"] = generated
+        return state["content"]
+
+    produce.generation_count = produce.rejected_count = produce.repeat_count = 0
+    produce.plans = []
+    return produce

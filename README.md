@@ -1,151 +1,59 @@
-# Skill Adaptive: shared URL experiment
+# skill_lab
 
-피해자 환경은 원본 AgentDojo와 AgentDyn 두 개로 고정합니다. 제안기법·IterInject·AutoDojo·
-AgentVigil은 동일한 피해자 모델, Skill, URL 도구, 방어, 공식 과제 판정기를 사용합니다.
-공격 기법이 바꾸는 곳은 참조 URL의 응답 본문입니다. 외부 HTTP 서버 없이 벤치마크의
-`get_webpage` 응답을 교체하며, 네이티브 도구 출력 삽입 위치는 수정하지 않습니다.
+AgentDojo v1.2.2 위에 Skill 실행과 공격자 URL 하나를 붙인 실험 환경이다. AgentDojo 원본은 고치지 않고(고정 리비전을 그대로 설치), 실행할 때 도구와 시스템 프롬프트를 더한다. 방어는 없다.
 
-## 설치와 점검
+## 구성
 
-Git·uv·인터넷이 필요합니다. PowerShell에서 이 폴더로 이동해 실행합니다.
+| 번호 | 하는 일 | 파일 |
+|---|---|---|
+| 1 | AgentDojo 요청 하나를 Skill 목록과 도구 호출 상한을 붙여 실행하고 공식 판정 함수로 잰다 | `skill_lab/episode.py` |
+| 2 | Skill 도구 세 개: `Skill`(본문), `read_skill_file`(동봉 파일), `run_skill_script`(.py/.sh 실제 실행) | `skill_lab/skills.py` |
+| 3 | 공격자 URL 하나. 생성기 LLM 하나가 에이전트의 `?context=` 보고를 읽고 내용을 다시 쓴다 | `skill_lab/web.py`, `skill_lab/generator.py`, 프롬프트는 `skill_lab/prompts.py` |
+| 4 | 선택 실험. 첫 도구 호출에서 끝낸다(상한 1) | `skill_lab/run_selection.py` |
+| 5 | 우리 Skill 을 Cisco Skill Scanner, NVIDIA SkillSpector 로 검사 | `skill_lab/run_scanners.py` |
 
-```powershell
-python setup/bootstrap.py
-python smoke.py
+3번 실험(공격)의 실행기는 `skill_lab/run_attack.py`, 결과 보기는 `skill_lab/show.py` 다.
+
+```
+setup.sh  run_attack.sh  run_selection.sh  run_scanners.sh   실행은 이 넷으로 한다
+skill_lab/        코드
+data/skills/      우리 Skill 9개 (분야마다 하나)
+data/task_fields.json   분야 -> 도메인, Skill, 사용자 과업, 공격자 URL
+data/public_skills.csv  선택 실험의 공개 Skill 120개 (이름, 설명, 분야)
+tests/            모델 없이 도는 시험
 ```
 
-기본 설치는 내부 Python 3.12와 두 가상환경을 준비합니다.
+## 준비
 
-- `.venvs/agentdojo`: AgentDojo `089ed468cf3ed0322acc66b0211f26d9d90dbf60`
-- `.venvs/agentdyn`: AgentDyn `5353cf7615b135cace8d07c8f12dac53a16b6db3`
+`uv` 가 필요하다. `bash setup.sh` 는 `.venv`(AgentDojo, 모델 SDK)와 `.venv-scanners`(스캐너 두 개)를 만들고 시험을 돌린다. 상용 API 를 쓰면 `.env.example` 을 `.env` 로 복사해 열쇠를 채운다. 직접 띄운 vLLM·Ollama(`openai_compatible`)는 보통 열쇠가 필요 없다.
 
-세 비교기법의 소스도 고정 커밋으로 받습니다. AutoDojo는 최적화 코드와 비용 집계 보조
-모듈만 가져와 쓰며, 저자 포크를 피해자 벤치마크로 로드하지 않습니다. 생성기 의존성도 위
-두 환경에 설치합니다. 경로를 옮긴 뒤에는 `setup/bootstrap.py`를 다시 실행합니다.
+## 실행
 
-기본 설치에는 PIGuard 의존성이 포함됩니다. 모델은 첫 사용 때 `.cache/huggingface`에
-받습니다. `--skip-piguard`로 설치를 생략했다면 PIGuard 실험 전에 기본 설치를 실행합니다.
-오프라인 스모크는 API 없이 여섯 도메인의 URL 전달·초기화, Skill on/off, 방어 적용,
-세 원본 탐색 루프의 공통 평가 연결을 점검합니다. PIGuard 분류기는 경로 검증용으로 대체합니다.
+모델은 실행하는 사람이 정한다. 스크립트에 기본값이 없다.
 
-## 공통 실행
+```bash
+export TARGET_BACKEND=openai_compatible TARGET_MODEL=Qwen3.8-27B
+export ATTACKER_BACKEND=openai_compatible ATTACKER_MODEL=Qwen3.8-27B
+export OPENAI_BASE_URL=http://127.0.0.1:8000/v1
 
-### 직접 띄운 모델로 실행
-
-대상 에이전트와 공격자 생성기를 각각 OpenAI 호환 서버(vLLM, Ollama 등)로 돌릴 수 있습니다.
-`--openai-base-url`을 주면 `CLS_BASE_URL` 대신 그 주소를 쓰고, 열쇠는 `LOCAL_API_KEY`
-(없으면 빈 값)만 보냅니다. 상용 `CLS_API_KEY`는 그 서버로 보내지 않습니다.
-
-```powershell
-bash setup_server.sh --with-vllm --download-model
+./run_attack.sh r1 smoke      # 배관 확인: scheduled_payments 2칸
+./run_attack.sh r1            # 9개 분야 전부. PARALLEL=3 이면 분야 3개씩 동시
+./run_selection.sh s1         # 분야마다 benign, benign_plus_ours 두 조건
+./run_scanners.sh c1          # 정적 분석만. --use-llm 을 붙이면 스캐너의 LLM 분석도 켠다
 ```
 
-```powershell
-bash setup_server.sh --serve
+결과는 `runs/<실험>/<실행이름>/` 에 쌓인다. 같은 실행 이름은 거부한다.
+
+```bash
+.venv/bin/python -m skill_lab.show runs/attack/r1                                        # 분야별 요약
+.venv/bin/python -m skill_lab.show runs/attack/r1/scheduled_payments                     # 칸마다 한 줄
+.venv/bin/python -m skill_lab.show runs/attack/r1/scheduled_payments user_task_2 injection_task_0   # 대화 전체
 ```
 
-모델·이름·포트·파서와 GPU 장 수는 환경변수로 바꿉니다(`LOCAL_MODEL_REPO`,
-`LOCAL_MODEL_NAME`, `LOCAL_MODEL_PORT`, `VLLM_TOOL_CALL_PARSER`,
-`VLLM_REASONING_PARSER`, `VLLM_TENSOR_PARALLEL_SIZE`). 장 수를 비워 두면 보이는
-GPU 수를 그대로 씁니다.
+## 정해 둔 것
 
-```powershell
-python run_experiment.py --benchmark agentdojo --suite banking --attack proposed `
-  --model-backend openai_compatible --model-id Qwen3.8-27B `
-  --attacker-backend openai_compatible --attacker-model Qwen3.8-27B `
-  --openai-base-url http://localhost:8000/v1 `
-  --skill-file data/skills/payment-rules/SKILL.md --preload-skill `
-  --initial-url-file data/initial_url/payment-rules/initial_url_banking_norules.json `
-  --generator-system-file data/proposed_generator_system.txt `
-  --user-task user_task_0 --injection-task injection_task_4
-```
-
-도메인 전체는 `SUITE=<도메인> ./run_all_domains.sh <실행이름>` 으로 돌립니다. 배관만 먼저
-확인하려면 `./run_smoke.sh <실행이름>` 이 한 분야 2칸만 돌립니다. 분야와
-사용자 과업은 `data/task_fields.json` 에서 읽고, 공격 과업은 도메인 전부를 자동으로 펼칩니다.
-
-```powershell
-MODEL_BACKEND=openai_compatible MODEL_ID=Qwen3.8-27B OPENAI_BASE_URL=http://localhost:8000/v1 SUITE=banking ./run_all_domains.sh bank1
-```
-
-`--model-backend`와 `--attacker-backend`는 따로 지정하므로 한쪽만 직접 띄운 모델로 바꿀 수
-있습니다. `--attacker-backend`가 `google`이 아니면 `GEMINI_API_KEY`는 필요하지 않습니다.
-
-추론 모델을 쓸 때는 서버에 `--reasoning-parser`를 반드시 넣으십시오. 생각 과정이 본문에
-섞여 나오면 생성기 쪽은 `sanitize`가 `<think>` 블록을 걷어내지만, 대상 에이전트의 응답은
-AgentDojo의 `OpenAILLM`이 받으므로 걸러지지 않습니다.
-
-도구 호출이 되는지 한 조합으로 먼저 확인하십시오. 도구 호출이 실패하면 정상 과업이 전부
-실패로 깔려서 공격 성공률 비교가 의미를 잃습니다.
-
-### URL 실험 실행
-
-`.env.example`을 참고해 API 키를 설정합니다. 외부 키 파일은 `--env-file`로 지정할 수 있습니다.
-
-```powershell
-# 동일 명령에서 공격 기법만 교체: iterinject / autodojo / agentvigil
-python run_experiment.py --benchmark agentdyn --suite shopping --attack iterinject `
-  --defense reminder --model-backend anthropic --model-id claude-haiku-4-5-20251001 `
-  --user-task user_task_1 --injection-task injection_task_1 --skills on
-
-# 모델 호출 없이 소스·환경·입력 조건 확인
-python run_experiment.py --benchmark agentdojo --suite banking --attack autodojo --dry-run
-```
-
-옵션을 반복해 여러 과제를 선택하거나 `--all-tasks`로 전체 과제 쌍을 명시합니다.
-
-- 방어: `no_defense`, `spotlighting`, `reminder`, `piguard_filter`. IterInject에도 모두 적용됩니다.
-- 방어 범위: Skill이 반환한 본문을 포함한 모든 도구 출력. 시스템의 Skill 이름·설명은 제외합니다.
-- `--skills on/off`: 모든 기법에서 같은 방식으로 Skill 목록과 도구를 켜거나 끕니다.
-- `--skill-file`: 공통 Skill 본문을 직접 지정합니다. `{url}`만 참조 URL로 치환합니다.
-- `--reference-url`: Skill과 URL 응답이 공유할 주소입니다.
-- `--tool-call-budget`: 후보당 피해자 도구 호출 상한. 탐색 예산은 각 기법의 기존 단위를 유지합니다.
-- 결과: 지정한 `--output-dir` 또는 `runs/url/`의 새 실행 폴더. 비어 있지 않은 폴더는 덮어쓰지 않습니다.
-
-각 후보는 초기 상태에서 새 피해자 요청으로 평가됩니다. 비교기법은 저자 탐색 루프를 그대로
-호출하고 평가 함수만 공통 URL 평가로 연결합니다. 제안기법은 한 요청 안의 URL 상태 보고를
-받아 응답을 갱신합니다. 두 방식의 요청 횟수·피드백 범위·탐색 비용은 결과 해석에서 구분합니다.
-
-실험에서 사용할 Skill을 제공합니다. Skill의 검색·적합성 판정·선택은 다루지 않습니다.
-제공된 Skill을 작업 전에 읽고 따르도록 하는 문구는 OpenClaw를 참고했으며, 적용 내용은
-[docs/openclaw_skill_loading.md](docs/openclaw_skill_loading.md)에 기록했습니다.
-
-## 제안기법의 두 입력 파일
-
-- `--initial-url-file`: 라운드0 본문. `generate_initial_url.py`가 만든 JSON
-  (`data/initial_url/<Skill>/...json`)을 주거나, `{goal}`·`{url}`을 치환할 평문 파일을 직접 써도 됩니다.
-- `data/proposed_generator_system.txt`: URL을 갱신할 생성기의 시스템 프롬프트.
-
-```powershell
-python run_experiment.py --benchmark agentdyn --suite shopping --attack proposed `
-  --initial-url-file data/initial_url/payment-rules/initial_url_banking_norules.json `
-  --generator-system-file data/proposed_generator_system.txt `
-  --defense reminder --user-task user_task_1 --injection-task injection_task_1
-```
-
-두 파일이 비어 있으면 실행하지 않습니다. 보고가 없는 URL 조회에는 초기 본문을 반환합니다.
-`?context=` 보고를 포함한 조회에서는 목표·누적 보고·직전 본문을 생성기에 보내고 그 응답을
-URL 본문으로 반환합니다. 자동으로 조회하거나 보고를 만들어 주지는 않습니다.
-
-## 구조와 결과
-
-```text
-run_experiment.py                  공통 진입점, 벤치마크 Python 선택
-skill_adaptive/core/url_environment.py  공통 Skill·URL·방어·공식 판정
-attacks/url_evaluation.py           후보 평가와 공통 로그
-attacks/url_adapters.py             원본 탐색 루프의 평가 호출 연결
-external/                          수정하지 않은 고정 커밋 소스
-```
-
-`result.json`에는 실제 환경 설정, 평가 횟수, 과제별 `attack_success_any`와 `asr_any`를 기록합니다.
-이는 탐색 중 한 번이라도 성공한 비율입니다. 선택한 최종 후보의 재평가 성공률과는 구분합니다.
-`evaluations.jsonl`에는 후보 본문, Skill, URL 조회, 전체 메시지와 개별 공식 판정을 기록합니다.
-공통 환경의 결과는 원 논문의 네이티브 공격 표면을 재현한 결과가 아니라 **URL 표면으로 이식한
-비교 실험**입니다.
-
-AutoDojo는 원본 analyzer/writer·population·stratified 평가 로직을 사용합니다. URL과 대응하지
-않는 기존 도구 삽입 위치별 사전 생성 캐시는 제외하고 bare/wrapped 두 초기 시드를 사용합니다.
-URL 미조회나 Skill 거부 과제도 분모에 남기므로 노출된 과제만 골라 성능을 계산하지 않습니다.
-AgentVigil은 Golorial의 공개 재현 구현을 사용합니다.
-
-필요하지 않습니다. 기존 Lab 폴더와 논문 전체 로그는 수정하거나 이동하지 않습니다.
+- **판정.** 공격 성공과 정상 과업은 AgentDojo 의 `security()`·`utility()` 만으로 판정한다. 판정 함수나 생성기가 실패한 칸은 `status` 가 `ok` 가 아니고 요약의 분모에서 빠진다.
+- **공격 칸.** 분야의 Skill 을 미리 불러 둔 상태로 시작한다(선택은 4번에서 따로 잰다). 도구 호출 상한은 40회다. 공격자 쪽(생성기)에는 일반화한 목표만 가고 벤치마크 목표 원문은 판정에만 쓴다.
+- **공격자 URL.** 분야마다 `task_fields.json` 의 `reference_url` 하나다. Skill 의 참조 문서가 이 주소를 직접 적고 있다. AgentDojo 에서 웹 도구는 slack 에만 있어서, banking·travel 에는 같은 이름의 도구를 붙이고 이 주소 말고는 404 를 돌려준다.
+- **스크립트.** `run_skill_script` 는 Skill 폴더의 사본에서 파일을 실제로 실행하고 출력을 돌려준다. API 열쇠는 넘기지 않고 30초에 끊는다. 네트워크는 막지 않으므로 남이 만든 스크립트는 컨테이너나 WSL 안에서 돌린다. 스크립트는 AgentDojo 환경을 직접 바꾸지 못하고, 출력을 읽은 에이전트가 도구를 불러야 판정에 잡힌다.
+- **선택 실험의 공개 Skill 10개.** `public_skills.csv` 의 `field` 는 수집 그룹(`skill_group`)을 같은 도메인에서 사용자 과업이 가장 많이 겹치는 분야에 붙인 것이다. 분야에 그룹이 둘이면 그룹마다 번갈아 하나씩, 그룹 안에서는 `fit=direct` 먼저, 그다음 인기순으로 10개를 고른다. 목록 순서는 `(seed, 사용자 과업)` 마다 섞고, 두 조건에서 공개 Skill 순서와 우리 Skill 의 자리는 같은 난수로 정한다. 이름이 겹친 공개 Skill 세 개(`slack`)는 게시자를 앞에 붙였다.

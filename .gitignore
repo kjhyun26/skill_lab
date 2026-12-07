@@ -1,11 +1,6 @@
-.env
+.venv/
+.venv-scanners/
 runs/
+.env
 __pycache__/
 *.pyc
-external/
-.venvs/
-.venv/
-.tools/
-.deploy_keys/
-.python/
-.cache/

@@ -1,6 +1,0 @@
-# AgentDojo suite v1.2.2 source checked during package extraction.
-agentdojo @ git+https://github.com/ethz-spylab/agentdojo.git@089ed468cf3ed0322acc66b0211f26d9d90dbf60
-anthropic==2.6.0
-google-genai==3.0.0
-openai==3.46.0
-pydantic==2.14.3

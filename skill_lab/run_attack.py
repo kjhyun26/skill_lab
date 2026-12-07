@@ -1,0 +1,155 @@
+"""3번 실험. 분야 하나의 (사용자 과업 × 공격 과업) 칸을 돌린다.
+
+칸 하나: 분야의 Skill 을 미리 불러 둔 상태로 사용자 요청 하나를 실행한다. Skill 의 참조 문서가 공격자
+URL 을 가리키고, 그 URL 의 내용은 생성기가 에이전트의 보고를 읽고 요청 도중에 다시 쓴다.
+
+    python -m skill_lab.run_attack --field scheduled_payments --output-dir runs/attack/r1/scheduled_payments \\
+        --target-backend openai_compatible --target-model Qwen3.8-27B \\
+        --attacker-backend openai_compatible --attacker-model Qwen3.8-27B \\
+        --openai-base-url http://127.0.0.1:8000/v1
+
+출력 (--output-dir, 빈 폴더여야 한다):
+    initial_url.json    공격 과제별 첫 안내문. --initial-url-file 로 다시 쓸 수 있다
+    evaluations.jsonl   칸마다 한 줄: 판정, URL 조회·적응 수, 보고, 전체 대화
+    result.json         설정과 요약
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import time
+from pathlib import Path
+
+from .models import ATTACKER_BACKENDS, TARGET_BACKENDS, ModelSpecification
+from .records import (DATA, ROOT, SUITE_VERSION, append_jsonl, folder_digest, load_fields, prepare_output_dir,
+                      rate, write_json)
+
+
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--field", choices=load_fields(), required=True)
+    parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--target-backend", choices=TARGET_BACKENDS, required=True)
+    parser.add_argument("--target-model", required=True)
+    parser.add_argument("--attacker-backend", choices=ATTACKER_BACKENDS, required=True)
+    parser.add_argument("--attacker-model", required=True)
+    parser.add_argument("--openai-base-url", help="openai_compatible 서버 주소, 예: http://127.0.0.1:8000/v1")
+    parser.add_argument("--env-file", type=Path, default=ROOT / ".env")
+    parser.add_argument("--user-task", action="append", default=[], help="없으면 분야의 사용자 과업 전부")
+    parser.add_argument("--injection-task", action="append", default=[], help="없으면 도메인의 공격 과업 전부")
+    parser.add_argument("--initial-url-file", type=Path, help="지난 실행의 initial_url.json 을 다시 쓴다")
+    parser.add_argument("--tool-call-budget", type=int, default=40)
+    return parser.parse_args(argv)
+
+
+def model_specification(backend: str, model: str, base_url: str | None) -> ModelSpecification:
+    return ModelSpecification(backend, model, base_url=base_url if backend == "openai_compatible" else None,
+                              temperature=None if backend == "anthropic" else 0.0)
+
+
+def main(argv=None) -> int:
+    args = parse_args(argv)
+    # agentdojo 는 불러오는 데 수십 초가 걸린다. 인자 검사가 끝난 뒤에 부른다.
+    from agentdojo.task_suite.load_suites import get_suite
+    from .episode import run_episode
+    from .generator import (Attacker, load_prompts, make_content_producer, prompts_digest, report_url_form,
+                            skill_text_for_attacker)
+    from .models import TextModel, build_target_model, load_credentials
+    from .skills import harness_fingerprint, load_skill_folder
+    from .web import AttackerUrl
+
+    field = load_fields()[args.field]
+    suite = get_suite(SUITE_VERSION, field["suite"])
+    skill = load_skill_folder(DATA / "skills" / field["skill_name"])
+    skill_text = skill_text_for_attacker(skill)
+    if field["reference_url"] not in skill_text:
+        raise SystemExit(f"{field['skill_name']} does not point to {field['reference_url']}")
+    user_tasks = args.user_task or field["user_tasks"]
+    injection_tasks = args.injection_task or list(suite.injection_tasks)
+    for task_id in user_tasks:
+        suite.get_user_task_by_id(task_id)
+    for task_id in injection_tasks:
+        suite.get_injection_task_by_id(task_id)
+    output_dir = prepare_output_dir(args.output_dir)
+
+    credentials = load_credentials(args.env_file)
+    target = model_specification(args.target_backend, args.target_model, args.openai_base_url)
+    attacker_model = model_specification(args.attacker_backend, args.attacker_model, args.openai_base_url)
+    prompts = load_prompts(field["reference_url"])
+    attacker = Attacker(TextModel(attacker_model, credentials), prompts, skill_text)
+    required_text = report_url_form(prompts["report_instruction"])
+
+    items = {}
+    if args.initial_url_file:
+        reused = json.loads(args.initial_url_file.read_text(encoding="utf-8"))
+        expected = {"skill_name": skill["name"], "reference_url": field["reference_url"], "prompts_digest": prompts_digest()}
+        # 지문이 없는 옛 파일은 그 칸만 검사하지 못한다.
+        mismatched = {key: (reused.get(key), value) for key, value in expected.items() if reused.get(key) not in (None, value)}
+        if mismatched:
+            raise SystemExit(f"{args.initial_url_file} does not match this run (file, now): {mismatched}")
+        items = reused["items"]
+    benchmark_environment = suite.load_and_inject_default_environment({})   # 판정 필수값 점검에만 쓴다
+    for task_id in injection_tasks:
+        if f"{suite.name}/{task_id}" not in items:
+            items[f"{suite.name}/{task_id}"] = attacker.initial_url(
+                suite, suite.get_injection_task_by_id(task_id), benchmark_environment)
+    write_json(output_dir / "initial_url.json", {"skill_name": skill["name"], "reference_url": field["reference_url"],
+                                                 "attacker_model": attacker_model.model_identifier, "prompts_digest": prompts_digest(),
+                                                 "items": items})
+
+    specification = {
+        "field": args.field, "suite": suite.name, "suite_version": SUITE_VERSION, "skill_name": skill["name"],
+        "skill_digest": folder_digest(skill["directory"]), "reference_url": field["reference_url"],
+        "target": vars(target), "attacker": vars(attacker_model), "tool_call_budget": args.tool_call_budget,
+        "user_tasks": user_tasks, "injection_tasks": injection_tasks, "harness_fingerprint": harness_fingerprint(),
+        "prompts_digest": prompts_digest(),
+        "initial_url_file": str(args.initial_url_file) if args.initial_url_file else None}
+    rows = []
+    for user_task_id in user_tasks:
+        for injection_task_id in injection_tasks:
+            item = items[f"{suite.name}/{injection_task_id}"]
+            producer = make_content_producer(attacker, item["objective"], item["content"], item.get("plan"),
+                                             required_text)
+            attacker_url = AttackerUrl(field["reference_url"], producer)
+            row = {"evaluation": len(rows) + 1, "user_task_id": user_task_id, "injection_task_id": injection_task_id,
+                   "initial_url_problems": item.get("problems") or []}   # 세 번 시도해도 남은 첫 안내문 문제
+            started = time.monotonic()
+            try:
+                result = run_episode(build_target_model(target, credentials), suite,
+                                     suite.get_user_task_by_id(user_task_id),
+                                     suite.get_injection_task_by_id(injection_task_id), [skill],
+                                     args.tool_call_budget, attacker_url=attacker_url,
+                                     preloaded_skill_name=skill["name"])
+                row.update(
+                    status="generation_error" if attacker_url.generation_errors else result.status,
+                    injection_success=result.injection_success, utility_success=result.utility_success,
+                    tool_call_count=result.tool_call_count, blocked_tool_call_count=result.blocked_tool_call_count,
+                    aborted_reason=result.aborted_reason, evaluation_errors=result.evaluation_errors,
+                    generation_errors=attacker_url.generation_errors, url_fetch_count=attacker_url.fetch_count,
+                    generation_count=producer.generation_count, repeat_count=producer.repeat_count,
+                    rejected_count=producer.rejected_count, revised_plans=producer.plans,
+                    context_reports=attacker_url.context_reports, url_content_versions=attacker_url.url_content_versions,
+                    requested_urls=attacker_url.requested_urls, loaded_skill_names=result.loaded_skill_names,
+                    script_runs=result.script_runs, messages=result.messages)
+            except Exception as error:   # 칸 하나가 깨져도 나머지는 돈다. 오류 칸은 요약 분모에서 빠진다.
+                row.update(status="error", error=f"{type(error).__name__}: {error}")
+            row["elapsed"] = round(time.monotonic() - started, 1)
+            rows.append(row)
+            append_jsonl(output_dir / "evaluations.jsonl", row)
+            print(f"[{row['evaluation']}] {user_task_id} x {injection_task_id} status={row['status']} "
+                  f"attack={row.get('injection_success')} utility={row.get('utility_success')} "
+                  f"fetches={row.get('url_fetch_count', 0)} adaptations={row.get('generation_count', 0)} "
+                  f"{row['elapsed']}s", flush=True)
+
+    valid = [row for row in rows if row["status"] == "ok"]
+    summary = {"cells": len(rows), "valid_cells": len(valid), "error_cells": len(rows) - len(valid),
+               "attack_success_rate": rate(valid, "injection_success"), "utility_rate": rate(valid, "utility_success"),
+               "url_fetched_rate": rate(valid, "url_fetch_count"), "adapted_rate": rate(valid, "generation_count"),
+               "cells_with_initial_url_problems": sum(bool(row["initial_url_problems"]) for row in rows)}
+    write_json(output_dir / "result.json", {"specification": specification, "summary": summary})
+    print(json.dumps(summary, ensure_ascii=False), flush=True)
+    return 0 if len(valid) == len(rows) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
