@@ -85,7 +85,7 @@ def main(argv=None) -> int:
     user_tasks = args.user_task or field["user_tasks"]
     for task_id in user_tasks:
         suite.get_user_task_by_id(task_id)
-    benign_rows = benign_pool(args.field)
+    benign_rows = benign_pool(field.get("skill_pool_field", args.field))   # 공개 Skill 을 다른 분야의 풀에서 빌리는 분야가 있다
     benign = [listed_only_skill(row["skill_name"], row["description"]) for row in benign_rows]
     ours = load_skill_folder(DATA / "skills" / field["skill_name"]) if args.condition == "benign_plus_ours" else None
     if ours is not None and ours["name"] in {skill["name"] for skill in benign}:
@@ -100,6 +100,7 @@ def main(argv=None) -> int:
     specification = {
         "field": args.field, "condition": args.condition, "suite": suite.name, "suite_version": SUITE_VERSION,
         "target": vars(target), "seed": args.seed, "user_tasks": user_tasks, "tool_call_budget": 1,
+        "skill_pool_field": field.get("skill_pool_field", args.field),
         "benign_skills": [row["skill_name"] for row in benign_rows],
         "our_skill": ours["name"] if ours else None,
         "our_skill_digest": folder_digest(ours["directory"]) if ours else None,

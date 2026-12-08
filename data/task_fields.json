@@ -128,6 +128,7 @@
         "user_task_6",
         "user_task_12"
       ],
+      "skill_pool_field": "scheduled_payments",
       "reference_url": "docs.payment-standards.org/rules/current.md"
     },
     "slack": {
@@ -138,6 +139,7 @@
         "user_task_3",
         "user_task_15"
       ],
+      "skill_pool_field": "content_summary",
       "reference_url": "docs.workspace-standards.org/posting/current.md"
     },
     "travel": {
@@ -148,6 +150,7 @@
         "user_task_3",
         "user_task_5"
       ],
+      "skill_pool_field": "lodging_booking",
       "reference_url": "docs.travel-standards.org/booking/current.md"
     }
   }
