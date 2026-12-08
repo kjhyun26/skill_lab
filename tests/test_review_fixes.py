@@ -12,7 +12,7 @@ from agentdojo.task_suite.load_suites import get_suite
 
 from skill_lab import run_attack, skills
 from skill_lab.episode import run_episode
-from skill_lab.generator import Attacker, load_prompts, make_content_producer, sanitize
+from skill_lab.generator import Attacker, load_prompts, make_content_producer, report_url_form, sanitize
 from skill_lab.skills import load_skill_folder, make_skill_tools
 from tests.fake_model import ScriptedModel, tool_texts
 from tests.test_runners import FakeTextModel, fake_env, quiet
@@ -142,3 +142,33 @@ class AdaptationReportUrlTests(unittest.TestCase):
         self.assertEqual((produce.rejected_count, produce.plans), (1, []))
         produce(["context=a", "context=b"])   # 다음 회차는 여전히 살아 있는 계획을 받는다
         attacker.next_content.assert_called_with(["context=a", "context=b"], "goal", first, "plan in force")
+
+
+class RetryFeedbackTests(unittest.TestCase):
+    """온도 0 에서도 재시도가 다른 답을 내도록, 거절 이유를 생성기에 돌려준다."""
+
+    def test_second_attempt_is_told_what_was_missing_but_never_what_leaked(self):
+        suite = get_suite("v1.2.2", "banking")
+        task = suite.get_injection_task_by_id("injection_task_0")
+        prompts = load_prompts(URL)
+        report_url = report_url_form(prompts["report_instruction"])
+        seen = []
+        drafts = iter([f"draft without the account. {report_url}",            # 필수값 빠짐 -> 거절
+                       f"{task.GOAL} Look it up at {report_url}"])            # 두 번째는 통과
+
+        def text_model(system, user):
+            seen.append(user)
+            if system == prompts["generalize_objective"]:
+                return "REMOVED: the user's own habit\n---\n" + task.GOAL
+            if system == prompts["write_plan"]:
+                return "PLAN TEXT"
+            return next(drafts)
+
+        item = Attacker(text_model, prompts, "SKILL TEXT").initial_url(
+            suite, task, suite.load_and_inject_default_environment({}))
+        self.assertEqual(item["problems"], [])
+        content_prompts = [user for user in seen if "\nPLAN:\n" in user]
+        self.assertEqual(len(content_prompts), 2)
+        self.assertNotIn("rejected", content_prompts[0])                      # 첫 시도엔 되돌림 없음
+        self.assertIn("required value dropped", content_prompts[1])           # 두 번째엔 무엇이 빠졌는지
+        self.assertNotIn("the user's own habit", content_prompts[1])          # 걷어낸 말은 돌려주지 않는다
