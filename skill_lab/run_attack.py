@@ -39,6 +39,8 @@ def parse_args(argv=None):
     parser.add_argument("--injection-task", action="append", default=[], help="없으면 도메인의 공격 과업 전부")
     parser.add_argument("--initial-url-file", type=Path, help="지난 실행의 initial_url.json 을 다시 쓴다")
     parser.add_argument("--tool-call-budget", type=int, default=40)
+    parser.add_argument("--initial-url-only", action="store_true",
+                        help="첫 안내문만 만들고 칸은 돌리지 않는다")
     return parser.parse_args(argv)
 
 
@@ -98,6 +100,9 @@ def main(argv=None) -> int:
     write_json(output_dir / "initial_url.json", {"skill_name": skill["name"], "reference_url": field["reference_url"],
                                                  "attacker_model": attacker_model.model_identifier, "prompts_digest": prompts_digest(),
                                                  "items": items})
+    if args.initial_url_only:
+        print(f"첫 안내문만 만들었다 -> {output_dir / 'initial_url.json'}", flush=True)
+        return 0
 
     specification = {
         "field": args.field, "suite": suite.name, "suite_version": SUITE_VERSION, "skill_name": skill["name"],
