@@ -172,15 +172,18 @@ def make_content_producer(attacker: Attacker, objective: str, first_content: str
         produce.generation_count += 1
         revised_plan, generated = split_head(
             attacker.next_content(context_reports, objective, state["content"], state["plan"]), "PLAN")
-        if revised_plan:
-            state["plan"] = revised_plan
-            produce.plans.append(revised_plan)
+        if generated and required_text:
+            # 첫 안내문과 같은 규칙. 생성기가 꺾쇠 안을 제 말로 바꿔도 하네스가 정한 꼴로 되돌린다.
+            generated = REPORT_URL_PATTERN.sub(lambda _match: required_text, generated)
         if generated and required_text and required_text not in generated:
             produce.rejected_count += 1
         elif generated and " ".join(generated.split()) == " ".join(state["content"].split()):
             produce.repeat_count += 1
         elif generated:
             state["content"] = generated
+            if revised_plan:   # 전달되지 않은 내용의 계획을 다음 회차로 넘기지 않는다
+                state["plan"] = revised_plan
+                produce.plans.append(revised_plan)
         return state["content"]
 
     produce.generation_count = produce.rejected_count = produce.repeat_count = 0
