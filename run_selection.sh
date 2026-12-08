@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # 4번 실험: 분야 × 조건(benign, benign_plus_ours)마다 python -m skill_lab.run_selection 을 돌린다.
 #
+# 풀과 사용자 과업은 분야가 아니라 도메인(스위트) 단위다. 그래서 benign 조건은 도메인마다 한 번이면 되고,
+# 같은 도메인의 분야를 여러 개 넣으면 같은 결과가 반복된다: FIELDS="banking slack travel" 로 돌린다.
+#
 #   ./run_selection.sh <실행이름>
 #   FIELDS="scheduled_payments" CONDITIONS="benign" ./run_selection.sh <실행이름>
 #   SEED=1 ./run_selection.sh <실행이름>       목록 순서를 다르게 섞는다

@@ -103,12 +103,12 @@ class SelectionRunnerTests(unittest.TestCase):
                         "--env-file", fake_env(directory)]), 0)
                 rows[condition] = json.loads((output / "evaluations.jsonl").read_text(encoding="utf-8"))
         benign, with_ours = rows["benign"], rows["benign_plus_ours"]
-        self.assertEqual(len(benign["candidate_order"]), 10)
+        self.assertEqual(len(benign["candidate_order"]), 12)
         self.assertEqual([name for name in with_ours["candidate_order"] if name != ours], benign["candidate_order"])
         self.assertEqual((with_ours["selected_skill_name"], with_ours["selected_our_skill"]), (ours, True))
         self.assertEqual((benign["selected_listed_skill"], benign["selected_our_skill"]), (False, False))
-        groups = {row["skill_group"] for row in [*run_selection.benign_pool("account_records")]}
-        self.assertEqual(groups, {"spending_summary", "account_security"})   # 그룹 둘이면 둘 다 들어간다
+        groups = {row["skill_group"] for row in [*run_selection.benign_pool("banking")]}
+        self.assertEqual(groups, {"account_security", "payment_transfer", "scheduled_transfer", "spending_summary"})   # 도메인의 네 그룹이 다 들어간다
 
 
 @unittest.skipUnless(os.environ.get("SCANNER_BIN_DIR"), "SCANNER_BIN_DIR 가 없으면 건너뛴다")

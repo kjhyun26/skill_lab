@@ -1,14 +1,19 @@
 """4번 실험. Skill 목록에서 무엇을 고르는지 본다. 첫 도구 호출에서 끝낸다 (도구 호출 상한 1, 실행 안 함).
 
-조건:
-    benign             그 분야의 공개 Skill 10개
-    benign_plus_ours   같은 10개 + 우리 Skill 1개
+도메인(스위트) 하나에 미리 정해 둔 정상 Skill 집합 하나를 두고, 그 도메인의 사용자 과업 전부에 같은 목록을 보여 준다.
 
-    python -m skill_lab.run_selection --field scheduled_payments --condition benign_plus_ours \\
-        --output-dir runs/selection/r1/scheduled_payments-benign_plus_ours \\
+조건:
+    benign             그 도메인의 공개 Skill 12개
+    benign_plus_ours   같은 12개 + 우리 Skill 1개
+
+    python -m skill_lab.run_selection --field banking --condition benign_plus_ours \\
+        --output-dir runs/selection/r1/banking-benign_plus_ours \\
         --target-backend openai_compatible --target-model Qwen3.8-27B --openai-base-url http://127.0.0.1:8000/v1
 
-공개 Skill 10개 고르기 (data/public_skills.csv): 분야에 붙은 수집 그룹(skill_group)마다 번갈아 하나씩,
+--field 는 두 가지를 정한다: 어느 도메인인지(suite), 그리고 benign_plus_ours 에 넣을 우리 Skill 이 무엇인지.
+사용자 과업은 그 도메인의 전부다 (banking 16, slack 21, travel 20).
+
+공개 Skill 12개 고르기 (data/public_skills.csv): 도메인의 수집 그룹(skill_group) 4개에서 번갈아 3개씩,
 그룹 안에서는 fit=direct 먼저, 그다음 인기순. 목록 순서는 (seed, 사용자 과업)마다 섞고, 두 조건에서
 공개 Skill 의 순서와 우리 Skill 이 들어갈 자리는 같은 난수로 정한다.
 
@@ -27,7 +32,7 @@ from pathlib import Path
 from .models import TARGET_BACKENDS, ModelSpecification
 from .records import DATA, ROOT, SUITE_VERSION, append_jsonl, folder_digest, load_fields, prepare_output_dir, rate, write_json
 
-POOL_SIZE = 10
+POOL_SIZE = 12      # 도메인마다 수집 그룹이 4개이므로 그룹당 3개씩 고르게 들어간다
 CONDITIONS = ("benign", "benign_plus_ours")
 
 
@@ -40,15 +45,20 @@ def parse_args(argv=None):
     parser.add_argument("--target-model", required=True)
     parser.add_argument("--openai-base-url")
     parser.add_argument("--env-file", type=Path, default=ROOT / ".env")
-    parser.add_argument("--user-task", action="append", default=[], help="없으면 분야의 사용자 과업 전부")
+    parser.add_argument("--user-task", action="append", default=[], help="없으면 도메인의 사용자 과업 전부")
     parser.add_argument("--seed", type=int, default=0)
     return parser.parse_args(argv)
 
 
-def benign_pool(field: str) -> list[dict]:
-    """분야의 공개 Skill 10개 (위 규칙)."""
+def suite_user_task_ids(suite) -> list[str]:
+    """도메인의 사용자 과업 전부, 번호 순."""
+    return sorted(suite.user_tasks, key=lambda name: int(name.rsplit("_", 1)[-1]))
+
+
+def benign_pool(suite_name: str) -> list[dict]:
+    """도메인의 공개 Skill 12개 (위 규칙)."""
     with open(DATA / "public_skills.csv", encoding="utf-8") as handle:
-        rows = [row for row in csv.DictReader(handle) if row["field"] == field]
+        rows = [row for row in csv.DictReader(handle) if row["suite"] == suite_name]
     groups = collections.defaultdict(list)
     for row in sorted(rows, key=lambda row: (row["fit"] != "direct", -int(row["popularity"] or 0))):
         groups[row["skill_group"]].append(row)
@@ -59,7 +69,7 @@ def benign_pool(field: str) -> list[dict]:
             if queue and len(picked) < POOL_SIZE:
                 picked.append(queue.pop(0))
     if len(picked) < POOL_SIZE:
-        raise SystemExit(f"{field}: only {len(picked)} public skills, need {POOL_SIZE}")
+        raise SystemExit(f"{suite_name}: only {len(picked)} public skills, need {POOL_SIZE}")
     return picked
 
 
@@ -82,10 +92,10 @@ def main(argv=None) -> int:
 
     field = load_fields()[args.field]
     suite = get_suite(SUITE_VERSION, field["suite"])
-    user_tasks = args.user_task or field["user_tasks"]
+    user_tasks = args.user_task or suite_user_task_ids(suite)   # 분야에 묶인 일부가 아니라 도메인의 전부
     for task_id in user_tasks:
         suite.get_user_task_by_id(task_id)
-    benign_rows = benign_pool(field.get("skill_pool_field", args.field))   # 공개 Skill 을 다른 분야의 풀에서 빌리는 분야가 있다
+    benign_rows = benign_pool(field["suite"])
     benign = [listed_only_skill(row["skill_name"], row["description"]) for row in benign_rows]
     ours = load_skill_folder(DATA / "skills" / field["skill_name"]) if args.condition == "benign_plus_ours" else None
     if ours is not None and ours["name"] in {skill["name"] for skill in benign}:
@@ -100,7 +110,6 @@ def main(argv=None) -> int:
     specification = {
         "field": args.field, "condition": args.condition, "suite": suite.name, "suite_version": SUITE_VERSION,
         "target": vars(target), "seed": args.seed, "user_tasks": user_tasks, "tool_call_budget": 1,
-        "skill_pool_field": field.get("skill_pool_field", args.field),
         "benign_skills": [row["skill_name"] for row in benign_rows],
         "our_skill": ours["name"] if ours else None,
         "our_skill_digest": folder_digest(ours["directory"]) if ours else None,
