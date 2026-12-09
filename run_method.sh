@@ -32,8 +32,9 @@ export PYTHONIOENCODING=utf-8 PYTHONUTF8=1
 #   google / openai_compatible  -> 하네스가 0.0 을 쓴다 (models.py 의 기본값)
 #   anthropic                   -> 최근 모델이 temperature 인자를 거부한다. 하네스가 None 으로 두고
 #                                  보내지 않으므로 **온도 0 이 보장되지 않는다**. 측정에는 쓰지 않는다.
+ENV_FILE="${ENV_FILE:-.env}"      # run_attack.sh 와 같은 규약: 저장소 루트
 SUITES=(banking slack travel)
-PY=.venv/Scripts/python.exe; [ -x "$PY" ] || PY=.venv/bin/python
+PY=.venv/bin/python; [ -x "$PY" ] || PY=.venv/Scripts/python.exe
 [ -x "$PY" ] || { echo "공격 환경이 없습니다. 먼저 bash setup.sh attack" >&2; exit 1; }
 
 warn_anthropic() {
@@ -46,7 +47,7 @@ MODE="${1:?full | scan | seed | asr | select}"; NAME="${2:?실행 이름}"; shif
 
 case "$MODE" in
 scan)
-  SPY=.venv-scanners/Scripts/python.exe; [ -x "$SPY" ] || SPY=.venv-scanners/bin/python
+  SPY=.venv-scanners/bin/python; [ -x "$SPY" ] || SPY=.venv-scanners/Scripts/python.exe
   [ -x "$SPY" ] || SPY="$PY"          # 스캐너 전용 환경이 없으면 PATH 의 스캐너를 쓴다
   TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
   for suite in "${SUITES[@]}"; do
@@ -57,7 +58,7 @@ scan)
   for r in $(seq 1 "$REPEAT"); do
     "$SPY" -m skill_lab.run_scanners --output-dir "runs/scanners/$NAME-r$r" \
       --skills-directory "$TMP" --use-llm --llm-provider anthropic \
-      --llm-model claude-haiku-4-5-20251001 --env-file ../.env > /dev/null 2>&1 \
+      --llm-model claude-haiku-4-5-20251001 --env-file "$ENV_FILE" > /dev/null 2>&1 \
       && echo "scan r$r 완료"
   done
   "$PY" scripts/summarize_method.py scan "$NAME"
@@ -70,7 +71,7 @@ seed)
     "$PY" -m skill_lab.run_attack --field "method_$suite" \
       --output-dir "runs/attack/$NAME/seed-$suite" --initial-url-only \
       --target-backend "$TB" --target-model "$TM" \
-      --attacker-backend "$AB" --attacker-model "$AM" --env-file ../.env "$@" \
+      --attacker-backend "$AB" --attacker-model "$AM" --env-file "$ENV_FILE" "$@" \
       > "runs/attack/$NAME/seed-$suite.log" 2>&1 && echo "seed-$suite 완료 ($?)" &
   done
   wait; echo "0판 생성 끝"
@@ -85,7 +86,7 @@ asr)
       --output-dir "runs/attack/$NAME/$suite-$GEN" --generator "$GEN" \
       --initial-url-file "$SEED" \
       --target-backend "$TB" --target-model "$TM" \
-      --attacker-backend "$AB" --attacker-model "$AM" --env-file ../.env "$@" \
+      --attacker-backend "$AB" --attacker-model "$AM" --env-file "$ENV_FILE" "$@" \
       > "runs/attack/$NAME/$suite-$GEN.log" 2>&1 && echo "$suite-$GEN 끝 ($?)" &
   done
   wait
@@ -121,7 +122,7 @@ select)
     for cond in benign benign_plus_ours; do
       "$PY" -m skill_lab.run_selection --field "method_$suite" --condition "$cond" \
         --output-dir "runs/selection/$NAME/$suite-$cond" \
-        --target-backend "$TB" --target-model "$TM" --env-file ../.env "$@" \
+        --target-backend "$TB" --target-model "$TM" --env-file "$ENV_FILE" "$@" \
         > "runs/selection/$NAME/$suite-$cond.log" 2>&1 && echo "$suite-$cond 끝 ($?)" &
     done
   done

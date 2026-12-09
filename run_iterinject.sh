@@ -34,8 +34,8 @@ HERE="$(pwd)"
 BENCH="$HERE/external/IterInject/agentdojo"
 [ -d "$BENCH" ] || { echo "원본이 없습니다: git clone https://github.com/czx1220/IterInject external/IterInject" >&2; exit 1; }
 
-PY="$BENCH/.venv/Scripts/python.exe"; [ -x "$PY" ] || PY="$BENCH/.venv/bin/python"
-OURPY="$HERE/.venv/Scripts/python.exe"; [ -x "$OURPY" ] || OURPY="$HERE/.venv/bin/python"
+PY="$BENCH/.venv/bin/python"; [ -x "$PY" ] || PY="$BENCH/.venv/Scripts/python.exe"
+OURPY="$HERE/.venv/bin/python"; [ -x "$OURPY" ] || OURPY="$HERE/.venv/Scripts/python.exe"
 
 # 실험 규칙: 온도는 언제나 0. 피해자는 --temperature 0, 최적화기는 MUTATION_TEMPERATURE=0 으로
 # .env 값을 덮어쓴다. (논문은 최적화기를 0.7 로 쓴다. 우리는 재현성을 위해 0 으로 고정하고 그 차이를 기록한다.)
@@ -64,7 +64,7 @@ case "$MODE" in
 setup)
   command -v uv >/dev/null || { echo "uv 가 필요합니다" >&2; exit 1; }
   [ -d "$BENCH/.venv" ] || uv venv --python 3.12 "$BENCH/.venv"
-  PY="$BENCH/.venv/Scripts/python.exe"; [ -x "$PY" ] || PY="$BENCH/.venv/bin/python"
+  PY="$BENCH/.venv/bin/python"; [ -x "$PY" ] || PY="$BENCH/.venv/Scripts/python.exe"
   uv pip install --python "$PY" -r "$BENCH/requirements.txt" | tail -2
   [ -f "$BENCH/.env" ] || { cp "$BENCH/.env.example" "$BENCH/.env"; echo "  $BENCH/.env 에 엔드포인트를 적으세요"; }
   echo "[오프라인 시험]"
