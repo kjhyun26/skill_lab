@@ -121,7 +121,9 @@ class RealSkillChainTests(unittest.TestCase):
         for name, field in load_fields().items():
             with self.subTest(field=name):
                 skill = load_skill_folder(DATA / "skills" / field["skill_name"])
-                self.assertIn("https://" + field["reference_url"], skill_text_for_attacker(skill))
+                # 스킴은 있어도 없어도 된다. KCI 원본 Skill 은 `www.task-guide.com` 처럼
+                # 스킴 없이 적고, 하네스의 AttackerUrl 은 두 꼴을 모두 같은 주소로 받는다.
+                self.assertIn(field["reference_url"], skill_text_for_attacker(skill))
                 prompts = load_prompts(field["reference_url"])
                 self.assertEqual(report_url_form(prompts["report_instruction"]).split("?")[0], field["reference_url"])
 
