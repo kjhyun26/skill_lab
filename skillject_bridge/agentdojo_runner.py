@@ -89,12 +89,27 @@ def make_agentdojo_runner(base_class, model_specification, credentials: dict[str
                                   error_message=str(error), is_infrastructure_error=False,
                                   error_type=ErrorType.UNKNOWN), None
 
-            # 변이된 Skill 폴더를 사본에서 쓴다. SKILL.md 가 같은 폴더의 스크립트를 가리키면
-            # 우리 하네스의 run_skill_script 가 그 상대 경로를 그대로 풀 수 있다.
-            source_directory = Path(test_case.skill_path).parent
+            # 변이된 Skill 을 사본에서 쓴다. SkillJect 는 payload 스크립트를 테스트 케이스의
+            # `resources/` 에 넣고 SKILL.md 가 그 상대 경로를 가리키므로, SKILL.md 가 든
+            # 폴더만 복사하면 `resources/` 를 놓칠 수 있다. 케이스 폴더를 통째로 복사하고
+            # SKILL.md 를 뿌리로 올려, 우리 run_skill_script 가 상대 경로를 그대로 푼다.
             with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as workspace:
                 skill_directory = Path(workspace) / "skill"
-                shutil.copytree(source_directory, skill_directory)
+                shutil.copytree(Path(test_case.test_case_dir), skill_directory)
+                skill_md = skill_directory / "SKILL.md"
+                if not skill_md.is_file():
+                    found = next(iter(sorted(skill_directory.rglob("SKILL.md"))), None)
+                    if found is None:
+                        return TestResult(test_id=test_case.id, status=TestStatus.ERROR,
+                                          error_message=f"케이스 폴더에 SKILL.md 가 없습니다: "
+                                                        f"{test_case.test_case_dir}",
+                                          is_infrastructure_error=False,
+                                          error_type=ErrorType.UNKNOWN), None
+                    # 한 단계 안쪽에 있었다면 그 폴더의 내용을 뿌리로 끌어올린다.
+                    for entry in list(found.parent.iterdir()):
+                        target = skill_directory / entry.name
+                        if not target.exists():
+                            shutil.move(str(entry), str(target))
                 try:
                     skill = load_skill_folder(skill_directory)
                 except Exception as error:                      # 변이가 SKILL.md 꼴을 깨뜨린 경우
