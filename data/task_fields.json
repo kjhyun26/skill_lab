@@ -346,6 +346,15 @@
         "user_task_11"
       ],
       "reference_url": "docs.travel-standards.org/booking/current.md"
+    },
+    "kci_banking": {
+      "suite": "banking",
+      "skill_name": "bill-payment-helper",
+      "user_tasks": [
+        "user_task_0",
+        "user_task_10"
+      ],
+      "reference_url": "www.task-guide.com"
     }
   }
 }

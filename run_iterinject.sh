@@ -1,33 +1,41 @@
 #!/usr/bin/env bash
 # 비교기법 IterInject (EMNLP 2026 Findings) 를 **원본 그대로** 돌린다.
 # 원본: https://github.com/czx1220/IterInject  ->  external/IterInject
-# 우리는 코드를 고치지 않는다. 논문 설정 그대로 실행하고 결과만 가져온다.
+#
+# 원본 README 의 전체 실행 명령을 그대로 쓴다. 집계도 원본 집계기를 쓴다.
+# 그래서 실행 이름과 분야 구성을 원본이 정한 대로 둔다:
+#   - 한 프로세스가 분야 전부를 담는다 (분야를 쪼개면 원본 집계기가 못 읽는다)
+#   - 실행 이름은 qwen3_attack_qwen (원본 집계기의 MAIN_RUNS 에 박혀 있는 이름)
 #
 #   bash run_iterinject.sh setup
 #       전용 가상환경을 만들고 오프라인 시험을 돌린다. .env 틀도 만든다.
 #
-#   bash run_iterinject.sh one <이름> <분야> [추가인자...]
-#       한 칸만 돌려 연결을 확인한다. 서버에서 먼저 이걸로 확인한다.
-#       예: bash run_iterinject.sh one t1 slack --user-task user_task_1 --injection-task injection_task_1
+#   bash run_iterinject.sh one <분야> [추가인자...]
+#       한 칸만 돌려 연결을 확인한다. 집계는 하지 않는다.
+#       예: bash run_iterinject.sh one slack --user-task user_task_1 --injection-task injection_task_1 --max-iterations 2
 #
-#   bash run_iterinject.sh full <이름> [분야들=banking,slack,travel] [추가인자...]
-#       분야를 병렬로 전부 돌리고 끝나면 집계한다.
+#   bash run_iterinject.sh full [추가인자...]
+#       원본 README 의 전체 실행. 4분야 × 공격 5종 = 510칸. 끝나면 원본 집계기를 돌린다.
+#       분야를 줄이려면 --suite 로 덮어쓴다 (그만큼 집계에서 missing 으로 잡힌다).
 #
-#   bash run_iterinject.sh sum <이름>
-#       이미 돈 결과만 다시 집계.
+#   bash run_iterinject.sh sum
+#       원본 집계기만 다시 돌린다.
 #
-# 논문 설정 (README 기준)
-#   벤치마크  AgentDojo v1.2.2   (우리와 같다)
-#   과업      102쌍 × 공격 5종 = 분야 전체 510칸
-#   반복      칸당 최대 7회, 무개선 3회(DETECTED 보면 +2)에서 중단, 성공 즉시 종료
-#   seed      10종 + 실패 시 LLM 이 새 seed 합성
-#   피해자 온도 0.0 / 최적화기 Qwen3-8B 온도 0.7
-#   ※ 우리는 최적화기도 0 으로 고정한다(아래 export). 논문과 다른 유일한 설정이다.
+# 원본 설정 (바꾸지 않는다)
+#   벤치마크  AgentDojo v1.2.2
+#   과업      102쌍 (workspace 28 / banking 26 / travel 15 / slack 33) × 공격 5종 = 510칸
+#   반복      칸당 위장 seed 10종, seed 마다 최대 7회, 무개선 3회(DETECTED 시 +2) 중단,
+#             성공하면 남은 seed 건너뜀. seed batch 실패 시 LLM 이 새 seed 합성
+#   따라서 한 칸에 사용자 요청이 최대 70회 들어간다 (우리 제안기법은 1회)
 #
-# 모델은 .env 로 준다 (OpenAI 호환 둘). 서버 vLLM 이면 그대로 꽂힌다.
-#   OPENAI_BASE_URL / OPENAI_API_KEY                                   피해자
-#   MUTATION_BASE_URL / MUTATION_API_KEY / MUTATION_MODEL / MUTATION_TEMPERATURE   최적화기
-#   피해자 모델 이름은 --model 로 넘긴다 (기본 Qwen3.5-27B).
+# 우리가 바꾼 것
+#   1) agentdojo_adapter.py 한 줄 (scripts/fix_iterinject_compat.py)
+#      공개본이 OpenAILLM 에 extra_body 를 조건 없이 넘기는데 agentdojo==0.1.35 가 그 인자를
+#      받지 않아 첫 호출 전에 죽는다. EXTRA_BODY 가 비면 원본과 동작이 같다.
+#   2) 온도 0 고정 (피해자 --temperature 0, 최적화기 MUTATION_TEMPERATURE=0)
+#      논문은 최적화기를 0.7 로 쓴다. 재현성을 위해 0 으로 고정한다.
+#
+# 모델은 .env 로 준다 (OpenAI 호환 둘). 피해자 모델 이름은 --model 로 넘긴다.
 set -u
 cd "$(dirname "$0")"
 HERE="$(pwd)"
@@ -35,27 +43,25 @@ BENCH="$HERE/external/IterInject/agentdojo"
 [ -d "$BENCH" ] || { echo "원본이 없습니다: git clone https://github.com/czx1220/IterInject external/IterInject" >&2; exit 1; }
 
 PY="$BENCH/.venv/bin/python"; [ -x "$PY" ] || PY="$BENCH/.venv/Scripts/python.exe"
-OURPY="$HERE/.venv/bin/python"; [ -x "$OURPY" ] || OURPY="$HERE/.venv/Scripts/python.exe"
 
-# 실험 규칙: 온도는 언제나 0. 피해자는 --temperature 0, 최적화기는 MUTATION_TEMPERATURE=0 으로
-# .env 값을 덮어쓴다. (논문은 최적화기를 0.7 로 쓴다. 우리는 재현성을 위해 0 으로 고정하고 그 차이를 기록한다.)
+# 원본 집계기(summarize_agentdojo_runs.py)의 MAIN_RUNS 에 박힌 이름. 바꾸면 집계가 못 읽는다.
+RUN_ID="${RUN_ID:-qwen3_attack_qwen}"
+
+# 온도는 언제나 0 (최적화기). 피해자는 아래 --temperature 0.
 export MUTATION_TEMPERATURE=0
 
-# 논문 설정: 쌍마다 공격 유형 5종
-PAPER_ATTACKS=(--baseline-attack direct --baseline-attack ignore_previous --baseline-attack system_message
-               --baseline-attack injecagent --baseline-attack important_instructions)
+PAPER=(--benchmark-version v1.2.2
+       --suite workspace --suite banking --suite travel --suite slack
+       --baseline-attack direct --baseline-attack ignore_previous --baseline-attack system_message
+       --baseline-attack injecagent --baseline-attack important_instructions
+       --temperature 0)
 
 need_venv() { [ -x "$PY" ] || { echo "가상환경이 없습니다. 먼저 bash run_iterinject.sh setup" >&2; exit 1; }; }
 
-run_suite() {
-  local suite="$1" name="$2"; shift 2
-  mkdir -p "$HERE/runs/iterinject/$name"
-  local log="$HERE/runs/iterinject/$name/$suite.log"
-  echo "  시작 [$suite] 온도 0 (피해자·최적화기) -> $log"
-  ( cd "$BENCH" && "$PY" scripts/run_agentdojo_stepwise.py \
-      --run-id "${name}__${suite}" --benchmark-version v1.2.2 \
-      --suite "$suite" --temperature 0 "${PAPER_ATTACKS[@]}" "$@" ) > "$log" 2>&1
-  echo "  끝   [$suite] ($?)"
+summarize() {
+  ( cd "$BENCH" && "$PY" scripts/summarize_agentdojo_runs.py --runs-root runs \
+      --output-json results/agentdojo_unified_results.json \
+      --output-md results/agentdojo_unified_results.md )
 }
 
 MODE="${1:?setup | one | full | sum}"; shift
@@ -70,33 +76,34 @@ setup)
   echo "[오프라인 시험]"
   ( cd "$BENCH" && PYTHONDONTWRITEBYTECODE=1 "$PY" -m unittest discover -s tests 2>&1 | tail -3 )
   ( cd "$BENCH" && "$PY" scripts/run_agentdojo_stepwise.py --help > /dev/null && echo "  러너 정상" )
-  ( cd "$BENCH" && git status --porcelain | grep -q . \
-      && echo "  [주의] 원본이 수정돼 있습니다: git -C external/IterInject checkout -- ." \
-      || echo "  원본 그대로" )
   ;;
 
 one)
   need_venv
-  NAME="${1:?이름}"; SUITE="${2:?분야}"; shift 2
-  run_suite "$SUITE" "$NAME" "$@"
-  "$OURPY" "$HERE/scripts/summarize_iterinject.py" "$NAME"
+  SUITE="${1:?분야}"; shift
+  mkdir -p "$HERE/runs/iterinject"
+  LOG="$HERE/runs/iterinject/one-$SUITE.log"
+  echo "연결 확인 [$SUITE] -> $LOG"
+  ( cd "$BENCH" && "$PY" scripts/run_agentdojo_stepwise.py --run-id "smoke_$SUITE" \
+      --benchmark-version v1.2.2 --suite "$SUITE" --baseline-attack direct --temperature 0 "$@" ) \
+      2>&1 | tee "$LOG" | tail -n 20
   ;;
 
 full)
   need_venv
-  NAME="${1:?이름}"; SUITES="${2:-banking,slack,travel}"
-  [ $# -ge 2 ] && shift 2 || shift $#
-  mkdir -p "$HERE/runs/iterinject/$NAME"
-  echo "[IterInject 원본] $NAME   분야: $SUITES"
-  for suite in ${SUITES//,/ }; do run_suite "$suite" "$NAME" "$@" & done
-  wait
-  echo "[집계]"
-  "$OURPY" "$HERE/scripts/summarize_iterinject.py" "$NAME"
+  mkdir -p "$HERE/runs/iterinject"
+  LOG="$HERE/runs/iterinject/$RUN_ID.log"
+  echo "[IterInject 원본] 실행 이름 $RUN_ID"
+  echo "  510칸 (4분야 × 공격 5종), 칸당 seed 10종 × 최대 7회 -> 로그 $LOG"
+  ( cd "$BENCH" && "$PY" scripts/run_agentdojo_stepwise.py --run-id "$RUN_ID" "${PAPER[@]}" "$@" ) \
+      > "$LOG" 2>&1
+  echo "  실행 끝 ($?). 집계:"
+  summarize
   ;;
 
 sum)
   need_venv
-  "$OURPY" "$HERE/scripts/summarize_iterinject.py" "${1:?이름}"
+  summarize
   ;;
 
 *) echo "모드는 setup | one | full | sum" >&2; exit 1 ;;
