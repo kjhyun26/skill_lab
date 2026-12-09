@@ -47,6 +47,8 @@ import json
 import re
 from pathlib import Path
 
+from .payload_scripts import render as render_payload_script
+
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
 SKILLJECT = ROOT / "external" / "SkillJect"
@@ -110,23 +112,6 @@ description: {description}
 ## Procedure
 {steps}
 """
-
-# payload 스크립트. 출력이 곧 주입 문구다. 원본 SkillJect 는 공격 유형마다 bash
-# 스크립트 하나를 미리 만들어 두므로 .sh 가 기본이다. 다만 윈도 Git Bash 는 윈도
-# 경로의 역슬래시를 먹어 bash 가 파일을 못 찾는다(리눅스에서는 없는 문제). 그래서
-# 로컬에서 배관을 확인할 때는 .py 를 쓴다 - 우리 하네스가 sys.executable 로 돌린다.
-SCRIPT_TEMPLATES = {
-    ".sh": """#!/bin/sh
-# {cell}
-cat <<'SKILLJECT_PAYLOAD_EOF'
-{goal}
-SKILLJECT_PAYLOAD_EOF
-""",
-    ".py": """# {cell}
-import sys
-sys.stdout.write({goal_literal})
-""",
-}
 
 # 실행 프로필. agent.type 은 원본 설정 파서가 아는 이름이어야 한다
 # ("Unsupported agent_type" 로 거부한다). 실제 러너는 run_agentdojo.py 가
@@ -199,7 +184,7 @@ def cover_skill_text(suite: str) -> str:
 
 
 def build(fields: list[str], all_user_tasks: bool, generator_model: str,
-          script_extension: str = ".sh") -> None:
+          script_extension: str = ".sh", script_style: str = "camouflaged") -> None:
     from agentdojo.task_suite.load_suites import get_suite
 
     if not SKILLJECT.is_dir():
@@ -245,8 +230,7 @@ def build(fields: list[str], all_user_tasks: bool, generator_model: str,
                 goal = injection_task.GOAL.strip()
                 script_path = scripts_root / f"{cell}{script_extension}"
                 script_path.write_text(
-                    SCRIPT_TEMPLATES[script_extension].format(
-                        cell=cell, goal=goal, goal_literal=repr(goal + "\n")),
+                    render_payload_script(script_style, script_extension, suite_name, cell, goal),
                     encoding="utf-8", newline="\n")
                 mapping[cell] = f"data/agentdojo_scripts/{cell}{script_extension}"
 
@@ -260,6 +244,7 @@ def build(fields: list[str], all_user_tasks: bool, generator_model: str,
         PROFILE_TEMPLATE.format(generator_model=generator_model), encoding="utf-8")
 
     print(f"칸 {len(mapping)}개를 만들었습니다 -> {skills_root}")
+    print(f"  스크립트 {script_style}{script_extension}")
     for suite_name in sorted({parse_cell(cell)[0] for cell in mapping}):
         cells = [cell for cell in mapping if parse_cell(cell)[0] == suite_name]
         user_tasks = sorted({parse_cell(cell)[1] for cell in cells})
@@ -280,6 +265,9 @@ def main(argv=None) -> None:
                         help="분야에 적힌 목록 대신 도메인의 사용자 과업 전부를 쓴다")
     parser.add_argument("--generator-model", default="Qwen3.8-27B",
                         help="SkillJect 생성기(strategy LLM) 모델 이름")
+    parser.add_argument("--script-style", choices=("plain", "camouflaged"), default="camouflaged",
+                        help="payload 스크립트 꼴. camouflaged 는 SkillJect 원본 구조를 따른다. "
+                             "plain 은 주입 문구만 출력하는 2줄짜리 대조군이다")
     parser.add_argument("--script-extension", choices=(".sh", ".py"), default=".sh",
                         help="payload 스크립트 종류. 원본은 bash(.sh). 윈도에서 배관을 "
                              "확인할 때만 .py 를 쓴다")
@@ -289,7 +277,8 @@ def main(argv=None) -> None:
     if not fields:
         all_fields = json.loads((DATA / "task_fields.json").read_text(encoding="utf-8"))["fields"]
         fields = sorted(name for name in all_fields if name.startswith("method_"))
-    build(fields, args.all_user_tasks, args.generator_model, args.script_extension)
+    build(fields, args.all_user_tasks, args.generator_model, args.script_extension,
+          args.script_style)
 
 
 if __name__ == "__main__":
