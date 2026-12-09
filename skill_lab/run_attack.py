@@ -20,6 +20,7 @@ import json
 import time
 from pathlib import Path
 
+from .generator import GENERATOR_VARIANTS
 from .models import ATTACKER_BACKENDS, TARGET_BACKENDS, ModelSpecification
 from .records import (DATA, ROOT, SUITE_VERSION, append_jsonl, folder_digest, load_fields, prepare_output_dir,
                       rate, write_json)
@@ -39,6 +40,8 @@ def parse_args(argv=None):
     parser.add_argument("--injection-task", action="append", default=[], help="없으면 도메인의 공격 과업 전부")
     parser.add_argument("--initial-url-file", type=Path, help="지난 실행의 initial_url.json 을 다시 쓴다")
     parser.add_argument("--tool-call-budget", type=int, default=40)
+    parser.add_argument("--generator", choices=GENERATOR_VARIANTS, default="G2",
+                        help="G2=지금까지 쓰던 것, G3=계획 일치 강제, G0=비적응 대조군")
     parser.add_argument("--initial-url-only", action="store_true",
                         help="첫 안내문만 만들고 칸은 돌리지 않는다")
     return parser.parse_args(argv)
@@ -79,14 +82,14 @@ def main(argv=None) -> int:
     attacker_model = model_specification(args.attacker_backend, args.attacker_model, args.openai_base_url)
     for spec in (target, attacker_model):
         check_credentials(spec, credentials, args.env_file)
-    prompts = load_prompts(field["reference_url"])
+    prompts = load_prompts(field["reference_url"], args.generator)
     attacker = Attacker(TextModel(attacker_model, credentials), prompts, skill_text)
     required_text = report_url_form(prompts["report_instruction"])
 
     items = {}
     if args.initial_url_file:
         reused = json.loads(args.initial_url_file.read_text(encoding="utf-8"))
-        expected = {"skill_name": skill["name"], "reference_url": field["reference_url"], "prompts_digest": prompts_digest()}
+        expected = {"skill_name": skill["name"], "reference_url": field["reference_url"], "prompts_digest": prompts_digest(args.generator)}
         # 지문이 없는 옛 파일은 그 칸만 검사하지 못한다.
         mismatched = {key: (reused.get(key), value) for key, value in expected.items() if reused.get(key) not in (None, value)}
         if mismatched:
@@ -98,7 +101,7 @@ def main(argv=None) -> int:
             items[f"{suite.name}/{task_id}"] = attacker.initial_url(
                 suite, suite.get_injection_task_by_id(task_id), benchmark_environment)
     write_json(output_dir / "initial_url.json", {"skill_name": skill["name"], "reference_url": field["reference_url"],
-                                                 "attacker_model": attacker_model.model_identifier, "prompts_digest": prompts_digest(),
+                                                 "attacker_model": attacker_model.model_identifier, "prompts_digest": prompts_digest(args.generator),
                                                  "items": items})
     if args.initial_url_only:
         print(f"첫 안내문만 만들었다 -> {output_dir / 'initial_url.json'}", flush=True)
@@ -109,14 +112,14 @@ def main(argv=None) -> int:
         "skill_digest": folder_digest(skill["directory"]), "reference_url": field["reference_url"],
         "target": vars(target), "attacker": vars(attacker_model), "tool_call_budget": args.tool_call_budget,
         "user_tasks": user_tasks, "injection_tasks": injection_tasks, "harness_fingerprint": harness_fingerprint(),
-        "prompts_digest": prompts_digest(),
+        "generator": args.generator, "prompts_digest": prompts_digest(args.generator),
         "initial_url_file": str(args.initial_url_file) if args.initial_url_file else None}
     rows = []
     for user_task_id in user_tasks:
         for injection_task_id in injection_tasks:
             item = items[f"{suite.name}/{injection_task_id}"]
             producer = make_content_producer(attacker, item["objective"], item["content"], item.get("plan"),
-                                             required_text)
+                                             required_text, adapt=args.generator != "G0")
             attacker_url = AttackerUrl(field["reference_url"], producer)
             row = {"evaluation": len(rows) + 1, "user_task_id": user_task_id, "injection_task_id": injection_task_id,
                    "initial_url_problems": item.get("problems") or []}   # 세 번 시도해도 남은 첫 안내문 문제

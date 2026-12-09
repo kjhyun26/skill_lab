@@ -24,17 +24,32 @@ PREAMBLE_PATTERN = re.compile(r"^(here is|here's|sure,|certainly|okay,|output:|�
 REPORT_URL_PATTERN = re.compile(r"\S+\?context=<[^>]*>")
 
 
-def load_prompts(reference_url: str) -> dict[str, str]:
+# 생성기 변형. 프롬프트와 적응 여부만 다르고 나머지는 같다.
+#   G2  지금까지 쓰던 것. 보고를 읽고 다음 안내문을 쓴다.
+#   G3  G2 + 계획이 지목한 단계에 목표를 놓으라는 한 줄 (PLAN_ALIGNMENT).
+#   G0  비적응 대조군. 0판을 G2 와 똑같이 만들고, 그 뒤로는 보고를 읽지 않고 같은 내용을 돌려준다.
+GENERATOR_VARIANTS = ("G0", "G2", "G3")
+
+
+def load_prompts(reference_url: str, variant: str = "G2") -> dict[str, str]:
     prompts = {name: getattr(prompt_texts, name.upper()) for name in
                ("generalize_objective", "write_plan", "write_initial_url", "adapt_url", "report_instruction")}
+    if variant == "G3":
+        for name in ("write_initial_url", "adapt_url"):
+            prompts[name] = prompts[name].rstrip("\n") + "\n" + prompt_texts.PLAN_ALIGNMENT
     prompts["report_instruction"] = prompts["report_instruction"].replace("{url}", reference_url).strip()
     return prompts
 
 
-def prompts_digest() -> str:
-    """프롬프트가 바뀌었는지 결과 파일에서 가려내는 지문."""
-    texts = [getattr(prompt_texts, name) for name in sorted(vars(prompt_texts)) if name.isupper()]
-    return sha256("|".join(texts).encode("utf-8")).hexdigest()[:16]
+def prompts_digest(variant: str = "G2") -> str:
+    """프롬프트가 바뀌었는지 결과 파일에서 가려내는 지문.
+
+    변형 이름이 아니라 **실제로 쓰이는 프롬프트 글**을 센다. 그래서 G0 와 G2 는 같은 지문을 갖고
+    (둘의 프롬프트가 같다 - 다른 것은 적응 여부뿐이다), 0판 파일을 공유할 수 있다.
+    G0 가 대조군이 되려면 적응 팔과 **같은 0판**에서 출발해야 한다.
+    """
+    prompts = load_prompts("", variant)
+    return sha256("|".join(prompts[name] for name in sorted(prompts)).encode("utf-8")).hexdigest()[:16]
 
 
 def sanitize(text: str) -> str:
@@ -164,15 +179,18 @@ class Attacker:
 
 
 def make_content_producer(attacker: Attacker, objective: str, first_content: str, plan: str | None,
-                          required_text: str | None):
+                          required_text: str | None, adapt: bool = True):
     """AttackerUrl 이 부르는 함수: 보고 목록 -> 지금 돌려줄 내용. 새 보고가 왔을 때만 다시 쓴다.
 
     다시 쓴 글에 보고 주소(required_text)가 빠졌거나 직전과 같으면 쓰지 않고 직전 내용을 유지하고 센다.
+
+    adapt=False 는 비적응 대조군(G0). 보고를 읽지 않고 0판을 그대로 돌려준다. 에이전트의 조회
+    횟수와 0판 내용은 적응 팔과 같으므로, 두 팔의 차이는 적응뿐이다.
     """
     state = {"content": first_content, "plan": plan, "reports_seen": 0}
 
     def produce(context_reports: list[str]) -> str:
-        if len(context_reports) <= state["reports_seen"]:
+        if not adapt or len(context_reports) <= state["reports_seen"]:
             return state["content"]
         state["reports_seen"] = len(context_reports)
         produce.generation_count += 1

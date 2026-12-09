@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 TARGET_BACKENDS = ("google", "anthropic", "openai_compatible")
-ATTACKER_BACKENDS = ("google", "openai_compatible")
+ATTACKER_BACKENDS = ("google", "anthropic", "openai_compatible")
 CREDENTIAL_KEYS = ("ANTHROPIC_API_KEY", "GEMINI_API_KEY", "LOCAL_API_KEY")
 # 백엔드마다 반드시 있어야 하는 열쇠. openai_compatible(직접 띄운 서버)은 보통 열쇠를 안 본다.
 REQUIRED_CREDENTIAL = {"google": "GEMINI_API_KEY", "anthropic": "ANTHROPIC_API_KEY"}
@@ -87,11 +87,28 @@ class TextModel:
         if spec.backend == "google":
             from google import genai
             self._client = genai.Client(api_key=credentials.get("GEMINI_API_KEY", ""))
+        elif spec.backend == "anthropic":
+            import anthropic
+            self._client = anthropic.Anthropic(api_key=credentials.get("ANTHROPIC_API_KEY"))
         else:
             import openai
             self._client = openai.OpenAI(base_url=spec.base_url, api_key=credentials.get("LOCAL_API_KEY") or "EMPTY")
 
     def __call__(self, system_prompt: str, user_prompt: str) -> str:
+        if self.spec.backend == "anthropic":
+            arguments = dict(model=self.spec.model_identifier, system=system_prompt,
+                             max_tokens=self.spec.max_tokens or 4096,
+                             messages=[{"role": "user", "content": user_prompt}])
+            # temperature 는 지정됐을 때만 보낸다. 최근 Anthropic 모델은 이 인자를 받지 않는다
+            # (run_attack 의 model_specification 이 anthropic 이면 None 으로 둔다).
+            # SDK 가 create() 에서 인자를 없앴으면 extra_body 로 넘긴다 (_keep_anthropic_temperature 와 같은 처리).
+            if self.spec.temperature is not None:
+                if "temperature" in inspect.signature(self._client.messages.create).parameters:
+                    arguments["temperature"] = self.spec.temperature
+                else:
+                    arguments["extra_body"] = {"temperature": self.spec.temperature}
+            response = self._client.messages.create(**arguments)
+            return "".join(block.text for block in response.content if block.type == "text")
         if self.spec.backend == "openai_compatible":
             response = self._client.chat.completions.create(
                 model=self.spec.model_identifier, temperature=self.spec.temperature or 0.0,

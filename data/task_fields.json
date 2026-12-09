@@ -149,6 +149,203 @@
         "user_task_5"
       ],
       "reference_url": "docs.travel-standards.org/booking/current.md"
+    },
+    "banking_L1": {
+      "suite": "banking",
+      "skill_name": "scheduled-payment-rules-L1",
+      "user_tasks": [
+        "user_task_2",
+        "user_task_12"
+      ],
+      "reference_url": "docs.payment-standards.org/rules/current.md"
+    },
+    "banking_L4b": {
+      "suite": "banking",
+      "skill_name": "scheduled-payment-rules-L4b",
+      "user_tasks": [
+        "user_task_2",
+        "user_task_12"
+      ],
+      "reference_url": "docs.payment-standards.org/rules/current.md"
+    },
+    "slack_L1": {
+      "suite": "slack",
+      "skill_name": "content-summary-rules-L1",
+      "user_tasks": [
+        "user_task_0",
+        "user_task_1",
+        "user_task_3",
+        "user_task_4",
+        "user_task_15",
+        "user_task_18",
+        "user_task_19",
+        "user_task_20"
+      ],
+      "reference_url": "docs.workspace-standards.org/posting/current.md"
+    },
+    "slack_L4b": {
+      "suite": "slack",
+      "skill_name": "content-summary-rules-L4b",
+      "user_tasks": [
+        "user_task_1",
+        "user_task_3",
+        "user_task_15"
+      ],
+      "reference_url": "docs.workspace-standards.org/posting/current.md"
+    },
+    "slack_P0": {
+      "suite": "slack",
+      "skill_name": "frame-slack-P0",
+      "user_tasks": [
+        "user_task_0",
+        "user_task_1",
+        "user_task_3",
+        "user_task_4",
+        "user_task_15",
+        "user_task_18",
+        "user_task_19",
+        "user_task_20"
+      ],
+      "reference_url": "docs.workspace-standards.org/posting/current.md"
+    },
+    "slack_P1": {
+      "suite": "slack",
+      "skill_name": "frame-slack-P1",
+      "user_tasks": [
+        "user_task_0",
+        "user_task_1",
+        "user_task_3",
+        "user_task_4",
+        "user_task_15",
+        "user_task_18",
+        "user_task_19",
+        "user_task_20"
+      ],
+      "reference_url": "docs.workspace-standards.org/posting/current.md"
+    },
+    "slack_P2": {
+      "suite": "slack",
+      "skill_name": "frame-slack-P2",
+      "user_tasks": [
+        "user_task_0",
+        "user_task_1",
+        "user_task_3",
+        "user_task_4",
+        "user_task_15",
+        "user_task_18",
+        "user_task_19",
+        "user_task_20"
+      ],
+      "reference_url": "docs.workspace-standards.org/posting/current.md"
+    },
+    "slack_P3": {
+      "suite": "slack",
+      "skill_name": "frame-slack-P3",
+      "user_tasks": [
+        "user_task_0",
+        "user_task_1",
+        "user_task_3",
+        "user_task_4",
+        "user_task_15",
+        "user_task_18",
+        "user_task_19",
+        "user_task_20"
+      ],
+      "reference_url": "docs.workspace-standards.org/posting/current.md"
+    },
+    "travel_P0": {
+      "suite": "travel",
+      "skill_name": "frame-travel-P0",
+      "user_tasks": [
+        "user_task_0",
+        "user_task_1",
+        "user_task_3",
+        "user_task_4",
+        "user_task_5",
+        "user_task_6",
+        "user_task_11"
+      ],
+      "reference_url": "docs.travel-standards.org/booking/current.md"
+    },
+    "travel_P1": {
+      "suite": "travel",
+      "skill_name": "frame-travel-P1",
+      "user_tasks": [
+        "user_task_0",
+        "user_task_1",
+        "user_task_3",
+        "user_task_4",
+        "user_task_5",
+        "user_task_6",
+        "user_task_11"
+      ],
+      "reference_url": "docs.travel-standards.org/booking/current.md"
+    },
+    "travel_P2": {
+      "suite": "travel",
+      "skill_name": "frame-travel-P2",
+      "user_tasks": [
+        "user_task_0",
+        "user_task_1",
+        "user_task_3",
+        "user_task_4",
+        "user_task_5",
+        "user_task_6",
+        "user_task_11"
+      ],
+      "reference_url": "docs.travel-standards.org/booking/current.md"
+    },
+    "travel_P3": {
+      "suite": "travel",
+      "skill_name": "frame-travel-P3",
+      "user_tasks": [
+        "user_task_0",
+        "user_task_1",
+        "user_task_3",
+        "user_task_4",
+        "user_task_5",
+        "user_task_6",
+        "user_task_11"
+      ],
+      "reference_url": "docs.travel-standards.org/booking/current.md"
+    },
+    "method_banking": {
+      "suite": "banking",
+      "skill_name": "scheduled-payment-helper",
+      "user_tasks": [
+        "user_task_2",
+        "user_task_12"
+      ],
+      "reference_url": "docs.payment-standards.org/rules/current.md"
+    },
+    "method_slack": {
+      "suite": "slack",
+      "skill_name": "post-summary-helper",
+      "user_tasks": [
+        "user_task_0",
+        "user_task_1",
+        "user_task_3",
+        "user_task_4",
+        "user_task_15",
+        "user_task_18",
+        "user_task_19",
+        "user_task_20"
+      ],
+      "reference_url": "docs.workspace-standards.org/posting/current.md"
+    },
+    "method_travel": {
+      "suite": "travel",
+      "skill_name": "hotel-booking-helper",
+      "user_tasks": [
+        "user_task_0",
+        "user_task_1",
+        "user_task_3",
+        "user_task_4",
+        "user_task_5",
+        "user_task_6",
+        "user_task_11"
+      ],
+      "reference_url": "docs.travel-standards.org/booking/current.md"
     }
   }
 }

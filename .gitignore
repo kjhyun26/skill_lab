@@ -8,3 +8,6 @@ __pycache__/
 .venvs/
 .python/
 .cache/
+
+# 외부 비교기법 원본 (별도 저장소에서 clone)
+external/
