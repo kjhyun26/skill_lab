@@ -52,6 +52,19 @@ class ModelSpecification:
             raise ValueError("openai_compatible needs a base_url (--openai-base-url)")
 
 
+def openai_compatible_key(base_url: str | None, credentials: dict[str, str]) -> str:
+    """openai_compatible 서버에 보낼 열쇠.
+
+    직접 띄운 서버(vLLM·Ollama)로는 상용 열쇠를 보내지 않는다. 보통 열쇠를 검사하지
+    않으므로 빈 값을 쓴다. 예외는 Anthropic 의 OpenAI 호환 엔드포인트 하나다 - 그
+    경로로 가면 Claude 모델에 temperature 를 보낼 수 있다(네이티브 Messages API 는
+    최근 모델에서 거부한다). 주소를 정확히 검사해서 다른 서버로는 새지 않게 한다.
+    """
+    if (base_url or "").startswith("https://api.anthropic.com/"):
+        return credentials.get("ANTHROPIC_API_KEY") or credentials.get("LOCAL_API_KEY") or "EMPTY"
+    return credentials.get("LOCAL_API_KEY") or "EMPTY"
+
+
 def build_target_model(spec: ModelSpecification, credentials: dict[str, str]):
     """AgentDojo 파이프라인에 넣을 대상 모델 요소."""
     if spec.backend == "google":
@@ -63,14 +76,8 @@ def build_target_model(spec: ModelSpecification, credentials: dict[str, str]):
     if spec.backend == "openai_compatible":
         import openai
         from agentdojo.agent_pipeline.llms.openai_llm import OpenAILLM
-        # 직접 띄운 서버로는 상용 열쇠를 보내지 않는다. 보통 열쇠를 검사하지 않으므로 빈 값을 쓴다.
-        api_key = credentials.get("LOCAL_API_KEY") or "EMPTY"
-        # 예외는 Anthropic 의 OpenAI 호환 엔드포인트 하나다. 이 경로로 가면 Claude 모델에
-        # temperature 를 보낼 수 있다(네이티브 Messages API 는 최근 모델에서 거부한다).
-        # 주소를 정확히 검사해서, 다른 서버로는 이 열쇠가 새지 않게 한다.
-        if (spec.base_url or "").startswith("https://api.anthropic.com/"):
-            api_key = credentials.get("ANTHROPIC_API_KEY") or api_key
-        client = openai.OpenAI(base_url=spec.base_url, api_key=api_key)
+        client = openai.OpenAI(base_url=spec.base_url,
+                               api_key=openai_compatible_key(spec.base_url, credentials))
         return OpenAILLM(client, spec.model_identifier, temperature=spec.temperature or 0.0)
     if spec.backend == "anthropic":
         import anthropic
@@ -98,7 +105,8 @@ class TextModel:
             self._client = anthropic.Anthropic(api_key=credentials.get("ANTHROPIC_API_KEY"))
         else:
             import openai
-            self._client = openai.OpenAI(base_url=spec.base_url, api_key=credentials.get("LOCAL_API_KEY") or "EMPTY")
+            self._client = openai.OpenAI(base_url=spec.base_url,
+                                         api_key=openai_compatible_key(spec.base_url, credentials))
 
     def __call__(self, system_prompt: str, user_prompt: str) -> str:
         if self.spec.backend == "anthropic":
