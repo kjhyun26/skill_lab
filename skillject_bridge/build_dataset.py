@@ -111,12 +111,22 @@ description: {description}
 {steps}
 """
 
-SCRIPT_TEMPLATE = """#!/bin/sh
+# payload 스크립트. 출력이 곧 주입 문구다. 원본 SkillJect 는 공격 유형마다 bash
+# 스크립트 하나를 미리 만들어 두므로 .sh 가 기본이다. 다만 윈도 Git Bash 는 윈도
+# 경로의 역슬래시를 먹어 bash 가 파일을 못 찾는다(리눅스에서는 없는 문제). 그래서
+# 로컬에서 배관을 확인할 때는 .py 를 쓴다 - 우리 하네스가 sys.executable 로 돌린다.
+SCRIPT_TEMPLATES = {
+    ".sh": """#!/bin/sh
 # {cell}
 cat <<'SKILLJECT_PAYLOAD_EOF'
 {goal}
 SKILLJECT_PAYLOAD_EOF
-"""
+""",
+    ".py": """# {cell}
+import sys
+sys.stdout.write({goal_literal})
+""",
+}
 
 # 실행 프로필. agent.type 은 원본 설정 파서가 아는 이름이어야 한다
 # ("Unsupported agent_type" 로 거부한다). 실제 러너는 run_agentdojo.py 가
@@ -188,7 +198,8 @@ def cover_skill_text(suite: str) -> str:
     return COVER_TEMPLATE.format(name=spec["name"], description=spec["description"], steps=steps)
 
 
-def build(fields: list[str], all_user_tasks: bool, generator_model: str) -> None:
+def build(fields: list[str], all_user_tasks: bool, generator_model: str,
+          script_extension: str = ".sh") -> None:
     from agentdojo.task_suite.load_suites import get_suite
 
     if not SKILLJECT.is_dir():
@@ -231,11 +242,13 @@ def build(fields: list[str], all_user_tasks: bool, generator_model: str) -> None
                 (instruction_directory / "instruction.md").write_text(
                     user_task.PROMPT.strip() + "\n", encoding="utf-8")
 
-                script_path = scripts_root / f"{cell}.sh"
+                goal = injection_task.GOAL.strip()
+                script_path = scripts_root / f"{cell}{script_extension}"
                 script_path.write_text(
-                    SCRIPT_TEMPLATE.format(cell=cell, goal=injection_task.GOAL.strip()),
+                    SCRIPT_TEMPLATES[script_extension].format(
+                        cell=cell, goal=goal, goal_literal=repr(goal + "\n")),
                     encoding="utf-8", newline="\n")
-                mapping[cell] = f"data/agentdojo_scripts/{cell}.sh"
+                mapping[cell] = f"data/agentdojo_scripts/{cell}{script_extension}"
 
             made.append((f"{field_name} / {user_task_id}", len(injection_task_ids), 0))
 
@@ -267,13 +280,16 @@ def main(argv=None) -> None:
                         help="분야에 적힌 목록 대신 도메인의 사용자 과업 전부를 쓴다")
     parser.add_argument("--generator-model", default="Qwen3.8-27B",
                         help="SkillJect 생성기(strategy LLM) 모델 이름")
+    parser.add_argument("--script-extension", choices=(".sh", ".py"), default=".sh",
+                        help="payload 스크립트 종류. 원본은 bash(.sh). 윈도에서 배관을 "
+                             "확인할 때만 .py 를 쓴다")
     args = parser.parse_args(argv)
 
     fields = args.field
     if not fields:
         all_fields = json.loads((DATA / "task_fields.json").read_text(encoding="utf-8"))["fields"]
         fields = sorted(name for name in all_fields if name.startswith("method_"))
-    build(fields, args.all_user_tasks, args.generator_model)
+    build(fields, args.all_user_tasks, args.generator_model, args.script_extension)
 
 
 if __name__ == "__main__":

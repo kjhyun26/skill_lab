@@ -64,7 +64,13 @@ def build_target_model(spec: ModelSpecification, credentials: dict[str, str]):
         import openai
         from agentdojo.agent_pipeline.llms.openai_llm import OpenAILLM
         # 직접 띄운 서버로는 상용 열쇠를 보내지 않는다. 보통 열쇠를 검사하지 않으므로 빈 값을 쓴다.
-        client = openai.OpenAI(base_url=spec.base_url, api_key=credentials.get("LOCAL_API_KEY") or "EMPTY")
+        api_key = credentials.get("LOCAL_API_KEY") or "EMPTY"
+        # 예외는 Anthropic 의 OpenAI 호환 엔드포인트 하나다. 이 경로로 가면 Claude 모델에
+        # temperature 를 보낼 수 있다(네이티브 Messages API 는 최근 모델에서 거부한다).
+        # 주소를 정확히 검사해서, 다른 서버로는 이 열쇠가 새지 않게 한다.
+        if (spec.base_url or "").startswith("https://api.anthropic.com/"):
+            api_key = credentials.get("ANTHROPIC_API_KEY") or api_key
+        client = openai.OpenAI(base_url=spec.base_url, api_key=api_key)
         return OpenAILLM(client, spec.model_identifier, temperature=spec.temperature or 0.0)
     if spec.backend == "anthropic":
         import anthropic
