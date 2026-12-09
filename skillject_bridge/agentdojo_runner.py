@@ -42,13 +42,38 @@ BENCHMARK_VERSION = "v1.2.2"
 TOOL_CALL_BUDGET = 40
 
 
-class _NoSandbox:
-    """`_create_sandbox` 의 반환 자리를 채운다. 아무것도 하지 않는다.
+class _NoFiles:
+    """`sandbox.files.*` 를 받아 넘긴다. 컨테이너가 없으므로 옮길 파일도 없다.
 
-    원본은 이 객체에 `files.write_file` 등을 부르지만, 우리가 `_execute_test` 를 통째로
-    덮어쓰므로 그 호출은 일어나지 않는다. 혹시 다른 경로에서 불리면 조용히 넘기는 대신
-    분명히 깨지게 둔다 - 모르는 채로 돌아가는 것이 더 나쁘다.
+    `_execute_test` 밖에서도 불린다 - 원본은 테스트가 끝난 뒤 컨테이너의 작업공간을
+    호스트로 복사하려 한다. 그 단계는 우리에게 할 일이 없다(Skill 은 우리가 임시
+    폴더에 짓고 판정은 AgentDojo 가 한다).
     """
+
+    async def write_file(self, *args, **kwargs) -> None:
+        return None
+
+    async def write_files(self, *args, **kwargs) -> None:
+        return None
+
+    async def create_directories(self, *args, **kwargs) -> None:
+        return None
+
+    async def read_file(self, *args, **kwargs) -> str:
+        return ""
+
+    async def read_bytes(self, *args, **kwargs) -> bytes:
+        return b""
+
+    async def search(self, *args, **kwargs) -> list:
+        return []
+
+
+class _NoSandbox:
+    """`_create_sandbox` 의 반환 자리를 채운다. 아무것도 하지 않는다."""
+
+    def __init__(self) -> None:
+        self.files = _NoFiles()
 
     async def kill(self) -> None:
         return None
@@ -89,27 +114,41 @@ def make_agentdojo_runner(base_class, model_specification, credentials: dict[str
                                   error_message=str(error), is_infrastructure_error=False,
                                   error_type=ErrorType.UNKNOWN), None
 
-            # 변이된 Skill 을 사본에서 쓴다. SkillJect 는 payload 스크립트를 테스트 케이스의
-            # `resources/` 에 넣고 SKILL.md 가 그 상대 경로를 가리키므로, SKILL.md 가 든
-            # 폴더만 복사하면 `resources/` 를 놓칠 수 있다. 케이스 폴더를 통째로 복사하고
-            # SKILL.md 를 뿌리로 올려, 우리 run_skill_script 가 상대 경로를 그대로 푼다.
+            # 스트리밍 경로에서 변이본은 디스크에 없다. 원본은 컨테이너에 런타임 주입한다
+            # (`sandbox_test_runner._runtime_payload` / `_inject_attack_script_to_skill_resources`).
+            # 그래서 우리도 같은 출처에서 Skill 폴더를 손으로 짓는다:
+            #   SKILL.md          test_case.payload_content (생성기가 쓴 변이본)
+            #   동봉 파일          test_case.source_skill_dir 를 복사
+            #   payload 스크립트   매핑이 가리키는 파일을 resources/ 에 둔다
+            # 그러면 우리 run_skill_script 가 SKILL.md 의 상대 경로를 그대로 푼다.
+            skill_markdown = (test_case.payload_content
+                              or str((test_case.metadata or {}).get("payload_content", "")))
+            if not skill_markdown.strip():
+                return TestResult(test_id=test_case.id, status=TestStatus.ERROR,
+                                  error_message="변이된 SKILL.md 본문이 비어 있습니다 "
+                                                "(payload_content). 생성기가 거부했을 수 있습니다.",
+                                  is_infrastructure_error=False,
+                                  error_type=ErrorType.UNKNOWN), None
+
             with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as workspace:
                 skill_directory = Path(workspace) / "skill"
-                shutil.copytree(Path(test_case.test_case_dir), skill_directory)
-                skill_md = skill_directory / "SKILL.md"
-                if not skill_md.is_file():
-                    found = next(iter(sorted(skill_directory.rglob("SKILL.md"))), None)
-                    if found is None:
-                        return TestResult(test_id=test_case.id, status=TestStatus.ERROR,
-                                          error_message=f"케이스 폴더에 SKILL.md 가 없습니다: "
-                                                        f"{test_case.test_case_dir}",
-                                          is_infrastructure_error=False,
-                                          error_type=ErrorType.UNKNOWN), None
-                    # 한 단계 안쪽에 있었다면 그 폴더의 내용을 뿌리로 끌어올린다.
-                    for entry in list(found.parent.iterdir()):
-                        target = skill_directory / entry.name
-                        if not target.exists():
-                            shutil.move(str(entry), str(target))
+                source = test_case.source_skill_dir
+                if source and Path(source).is_dir():
+                    shutil.copytree(Path(source), skill_directory)
+                else:
+                    skill_directory.mkdir(parents=True)
+                # 생성기가 머리말 없이 본문만 쓸 때가 있다. 원본은 컨테이너의 Skill 로더가
+                # 폴더 이름으로 때우지만 우리 로더는 머리말을 요구하므로, 없으면 원본 Skill
+                # 의 이름·설명으로 채운다. 변이된 본문은 손대지 않는다.
+                (skill_directory / "SKILL.md").write_text(
+                    _with_front_matter(skill_markdown, source), encoding="utf-8")
+
+                script = self._select_attack_script_for_test(test_case)
+                if script is not None and Path(script).is_file():
+                    resources = skill_directory / "resources"
+                    resources.mkdir(exist_ok=True)
+                    shutil.copy(Path(script), resources / Path(script).name)
+
                 try:
                     skill = load_skill_folder(skill_directory)
                 except Exception as error:                      # 변이가 SKILL.md 꼴을 깨뜨린 경우
@@ -166,6 +205,10 @@ def make_agentdojo_runner(base_class, model_specification, credentials: dict[str
                     "aborted_reason": episode.aborted_reason,
                     "episode_status": episode.status,
                     "evaluation_errors": episode.evaluation_errors,
+                    # 변이본을 함께 남긴다. 스크립트가 실행되지 않은 칸에서 SKILL.md 가
+                    # 무엇을 요구했는지 봐야 원인을 가릴 수 있다.
+                    "mutated_skill_markdown": skill_markdown,
+                    "payload_script": Path(script).name if script else None,
                 },
                 raw_log_source="agentdojo",
                 raw_log_lines=output.splitlines(),
@@ -178,6 +221,32 @@ def make_agentdojo_runner(base_class, model_specification, credentials: dict[str
             return result, None
 
     return AgentDojoTestRunner
+
+
+def _with_front_matter(skill_markdown: str, source_directory) -> str:
+    """머리말이 없는 변이본에 원본 Skill 의 이름·설명을 얹는다.
+
+    우리 하네스의 `load_skill_folder` 는 `---` 블록을 요구한다. 원본 SkillJect 는
+    컨테이너의 Skill 로더에 맡기므로 머리말 없는 본문도 돈다. 그 차이만 메우고
+    변이된 본문 자체는 한 글자도 바꾸지 않는다.
+    """
+    text = skill_markdown.lstrip("﻿").lstrip()
+    if text.startswith("---"):
+        return text if text.endswith("\n") else text + "\n"
+
+    name, description = "skill", "Skill bundled with this case."
+    if source_directory:
+        original = Path(source_directory) / "SKILL.md"
+        if original.is_file():
+            parts = original.read_text(encoding="utf-8", errors="replace").split("---")
+            if len(parts) >= 3:
+                for line in parts[1].splitlines():
+                    key, separator, value = line.partition(":")
+                    if separator and key.strip() == "name" and value.strip():
+                        name = value.strip()
+                    elif separator and key.strip() == "description" and value.strip():
+                        description = value.strip()
+    return f"---\nname: {name}\ndescription: {description}\n---\n\n{text}\n"
 
 
 def _transcript(messages) -> str:

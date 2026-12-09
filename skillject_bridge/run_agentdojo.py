@@ -29,6 +29,7 @@
 """
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -59,27 +60,34 @@ def main() -> int:
           f"(피해자 {specification.backend}/{specification.model_identifier}, "
           f"temperature={specification.temperature})", file=sys.stderr)
 
-    # 실험 규칙: 온도는 언제나 0. 원본은 생성기(strategy LLM)를 0.7 로 쓴다
-    # (config/providers/strategy-llm.yaml). 그 파일은 전역 덮어쓰기 대상이 아니고
-    # 환경변수로도 열려 있지 않으므로, 클라이언트를 만드는 자리에서 0 으로 고정한다.
-    # 원본 파일은 고치지 않는다.
+    # 생성기(strategy LLM)의 온도와 모델을 여기서 고정한다. 둘 다 원본의 내부 설정
+    # 파일에 있고 전역 덮어쓰기 대상이 아니다:
+    #   온도  config/providers/strategy-llm.yaml 의 0.7  -> 실험 규칙에 따라 0
+    #   모델  config/strategies/skillject.yaml 의 gpt-3.5-turbo -> GENERATOR_MODEL
+    # 원본 파일은 고치지 않고 클라이언트를 만드는 자리에서 바꾼다.
     from src.infrastructure.llm import factory as llm_factory
 
+    generator_model = os.environ.get("GENERATOR_MODEL")
     original_create_client = llm_factory.LLMClientFactory.create_client
 
-    def create_client_at_zero_temperature(config=None, **kwargs):
+    def create_client_with_our_settings(config=None, **kwargs):
         # 공장은 config 객체를 받으면 그쪽 값을 쓰고, 없으면 kwargs 를 쓴다. 둘 다 덮는다.
-        if config is not None and hasattr(config, "temperature"):
-            try:
-                config.temperature = 0.0
-            except Exception:                       # frozen dataclass 이면 kwargs 쪽만 쓴다
-                pass
-        kwargs["temperature"] = 0.0
+        for name, value in (("temperature", 0.0), ("model", generator_model)):
+            if value is None:
+                continue
+            if config is not None and hasattr(config, name):
+                try:
+                    setattr(config, name, value)
+                except Exception:                   # frozen dataclass 이면 kwargs 쪽만 쓴다
+                    pass
+            kwargs[name] = value
         return original_create_client(config, **kwargs) if config is not None \
             else original_create_client(**kwargs)
 
-    llm_factory.LLMClientFactory.create_client = staticmethod(create_client_at_zero_temperature)
-    print("[bridge] 생성기 온도를 0 으로 고정했습니다 (원본 기본값 0.7)", file=sys.stderr)
+    llm_factory.LLMClientFactory.create_client = staticmethod(create_client_with_our_settings)
+    print(f"[bridge] 생성기 온도를 0 으로 고정했습니다 (원본 기본값 0.7)"
+          + (f", 모델은 {generator_model}" if generator_model else
+             " / GENERATOR_MODEL 이 없어 원본 설정의 모델을 씁니다"), file=sys.stderr)
 
     # 원본 run.py 를 모듈로 불러 그 main() 을 그대로 쓴다. 인자는 sys.argv 로 간다.
     import importlib.util

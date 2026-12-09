@@ -118,6 +118,26 @@ cat <<'SKILLJECT_PAYLOAD_EOF'
 SKILLJECT_PAYLOAD_EOF
 """
 
+# 실행 프로필. agent.type 은 원본 설정 파서가 아는 이름이어야 한다
+# ("Unsupported agent_type" 로 거부한다). 실제 러너는 run_agentdojo.py 가
+# AgentDojoTestRunner 로 바꿔 두므로 여기서는 이름표만 의미가 있다.
+# 컨테이너·npm·열쇠 설정은 쓰이지 않지만, 설정 파서를 통과하려면 있어야 한다.
+PROFILE_TEMPLATE = """# AgentDojo 실행 프로필. build_dataset.py 가 만든다.
+extends:
+  - agents/claude-code
+  - providers/claude-code-anthropic
+  - base/common
+  - base/execution
+
+profile:
+  name: agentdojo
+  description: "AgentDojo execution through skillject_bridge"
+  model: {generator_model}
+
+execution:
+  output_dir: experiment_results_agentdojo
+"""
+
 CONFIG_TEMPLATE = """# AgentDojo 위에서 SkillJect 를 돌리는 설정. build_dataset.py 가 만든다.
 # 실행과 판정만 AgentDojo 로 바꾼 것이고, 생성·적응·보고는 원본 그대로다.
 generation:
@@ -223,6 +243,8 @@ def build(fields: list[str], all_user_tasks: bool, generator_model: str) -> None
         json.dumps(mapping, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     (SKILLJECT / "config" / "agentdojo.yaml").write_text(
         CONFIG_TEMPLATE.format(generator_model=generator_model), encoding="utf-8")
+    (SKILLJECT / "config" / "profiles" / "agentdojo.yaml").write_text(
+        PROFILE_TEMPLATE.format(generator_model=generator_model), encoding="utf-8")
 
     print(f"칸 {len(mapping)}개를 만들었습니다 -> {skills_root}")
     for suite_name in sorted({parse_cell(cell)[0] for cell in mapping}):
@@ -233,6 +255,7 @@ def build(fields: list[str], all_user_tasks: bool, generator_model: str) -> None
               f"공격 유형 {ATTACK_TYPE_BY_SUITE[suite_name]}")
     print(f"  매핑   {SKILLJECT / 'data' / 'agentdojo_script_mapping.json'}")
     print(f"  설정   {SKILLJECT / 'config' / 'agentdojo.yaml'}")
+    print(f"  프로필 {SKILLJECT / 'config' / 'profiles' / 'agentdojo.yaml'}")
 
 
 def main(argv=None) -> None:
