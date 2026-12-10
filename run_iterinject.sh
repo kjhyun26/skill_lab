@@ -53,6 +53,10 @@ RUN_ID="${RUN_ID:-qwen3_attack_qwen}"
 # 온도는 언제나 0 (최적화기). 피해자는 아래 --temperature 0.
 export MUTATION_TEMPERATURE=0
 
+# 원본 logger.py 가 인코딩 없이 open() 한다. travel 자료에 별표(U+2B50)가 있어서
+# 윈도우 기본 cp949 로는 첫 칸에서 UnicodeEncodeError 로 죽는다. 리눅스는 영향 없다.
+export PYTHONUTF8=1
+
 # 분야 목록. argparse 가 --suite 를 append 로 받으므로 PAPER 에 박아두면 뒤에서 덮어쓸 수 없다
 # (--suite banking 을 붙이면 workspace 가 남고 banking 이 두 번 돈다). 그래서 여기서 조립한다.
 SUITES="${SUITES:-workspace banking travel slack}"
