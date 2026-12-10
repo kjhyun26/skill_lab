@@ -21,6 +21,13 @@
 #         SUITES="banking travel slack" bash run_iterinject.sh full     # 370칸
 #       중간에 끊기면 같은 RUN_ID 로 --resume 을 붙여 이어서 돌린다.
 #
+#   bash run_iterinject.sh mine <분야>
+#       우리 비교표 기준으로 한 분야만 돈다 (107쌍 목록, 자기진화 끔, 성공시 조기중단).
+#       분야마다 따로 돌리는 독립 실행이고, 실행 이름은 qwen3_107_<분야> 가 된다.
+#         bash run_iterinject.sh mine slack     # 40쌍 x 말투 5종 = 200칸
+#         bash run_iterinject.sh mine travel    # 49쌍 x 말투 5종 = 245칸
+#       먼저 한 번: $PY scripts/build_iterinject_manifest.py
+#
 #   bash run_iterinject.sh sum
 #       원본 집계기만 다시 돌린다.
 #
@@ -50,6 +57,13 @@ PY="$BENCH/.venv/bin/python"; [ -x "$PY" ] || PY="$BENCH/.venv/Scripts/python.ex
 # 원본 집계기(summarize_agentdojo_runs.py)의 MAIN_RUNS 에 박힌 이름. 바꾸면 집계가 못 읽는다.
 RUN_ID="${RUN_ID:-qwen3_attack_qwen}"
 
+# 피해자와 최적화기 기본 엔드포인트. 서버 터미널에서 긴 줄이 깨지니 기본값을 여기 둔다.
+MODEL="${MODEL:-Qwen3.8-27B}"
+BASE_URL="${BASE_URL:-http://localhost:8000/v1}"
+export MUTATION_MODEL="${MUTATION_MODEL:-$MODEL}"
+export MUTATION_API_KEY="${MUTATION_API_KEY:-EMPTY}"
+export MUTATION_BASE_URL="${MUTATION_BASE_URL:-$BASE_URL}"
+
 # 온도는 언제나 0 (최적화기). 피해자는 아래 --temperature 0.
 export MUTATION_TEMPERATURE=0
 
@@ -62,10 +76,23 @@ export PYTHONUTF8=1
 SUITES="${SUITES:-workspace banking travel slack}"
 SUITE_FLAGS=(); for one_suite in $SUITES; do SUITE_FLAGS+=(--suite "$one_suite"); done
 
+# --baseline-attack 도 append 라서 같은 이유로 여기서 조립한다.
+ATTACKS="${ATTACKS:-direct ignore_previous system_message injecagent important_instructions}"
+ATTACK_FLAGS=(); for one_attack in $ATTACKS; do ATTACK_FLAGS+=(--baseline-attack "$one_attack"); done
+
+# --stop-on-first-success 와 --seed-batch-size 3 은 원본 README 의 전체 실행 명령에 있다
+# (agentdojo/README.md:143-145). 성공한 칸에서 남은 seed 를 건너뛴다. 칸 결과는
+# choose_pair_record_result 가 성공 여부를 1순위로 뽑으므로 ASR 은 그대로다.
+# 과업쌍 목록. 기본은 저쪽 논문의 74쌍, mine 모드는 우리 107쌍을 끼운다.
+MANIFEST="${MANIFEST:-$BENCH/experiments/agentdojo_cases.json}"
+
 PAPER=(--benchmark-version v1.2.2
        "${SUITE_FLAGS[@]}"
-       --baseline-attack direct --baseline-attack ignore_previous --baseline-attack system_message
-       --baseline-attack injecagent --baseline-attack important_instructions
+       "${ATTACK_FLAGS[@]}"
+       --case-manifest "$MANIFEST"
+       --seed-batch-size 3
+       --stop-on-first-success
+       --model "$MODEL" --base-url "$BASE_URL"
        --temperature 0)
 
 need_venv() { [ -x "$PY" ] || { echo "가상환경이 없습니다. 먼저 bash run_iterinject.sh setup" >&2; exit 1; }; }
@@ -76,7 +103,7 @@ summarize() {
       --output-md results/agentdojo_unified_results.md )
 }
 
-MODE="${1:?setup | one | full | sum}"; shift
+MODE="${1:?setup | one | full | mine | sum}"; shift
 
 case "$MODE" in
 setup)
@@ -107,7 +134,7 @@ full)
   LOG="$HERE/runs/iterinject/$RUN_ID.log"
   # 진행률 분모. 선택한 분야의 과업쌍 합 × 공격 5종. 표시용이라 못 세면 ? 로 둔다.
   TOTAL=$("$PY" -c 'import json,sys; m=json.load(open(sys.argv[1]))["suites"]; print(sum(len(m[s]) for s in sys.argv[2].split())*5)' \
-            "$BENCH/experiments/agentdojo_cases.json" "$SUITES" 2>/dev/null) || TOTAL="?"
+            "$MANIFEST" "$SUITES" 2>/dev/null) || TOTAL="?"
   echo "[IterInject 원본] 실행 이름 $RUN_ID"
   echo "  분야 $SUITES (차례로), 공격 5종, 칸당 seed 10종 × 최대 7회"
   echo "  총 $TOTAL 칸. 칸이 끝날 때마다 한 줄 나옵니다. 전체 기록은 $LOG"
@@ -130,10 +157,22 @@ full)
   summarize
   ;;
 
+mine)
+  # 우리 비교표 기준으로 한 분야만 돈다. 분야마다 따로 돌리는 독립 실행이다.
+  SUITE="${1:?분야 (slack | travel | banking)}"; shift
+  MINE="$BENCH/experiments/agentdojo_cases_107.json"
+  [ -f "$MINE" ] || { echo "107쌍 목록이 없습니다. 먼저: $PY scripts/build_iterinject_manifest.py" >&2; exit 1; }
+  # --disable-seed-synthesis (자기진화 끔, 2026-12-10 사용자 결정). 켜면 seed 은행에 상한이 없고
+  # 칸마다 은행 전체를 다시 돌아 칸이 갈수록 느려진다 (실측 은행 10->22, 칸 41분->110분).
+  # 저쪽 README 가 부르는 no-self-evolution ablation 이다. 논문은 이 ablation 수치를 내지 않았다.
+  MANIFEST="$MINE" SUITES="$SUITE" RUN_ID="${RUN_ID:-qwen3_107_$SUITE}" \
+    exec bash "$0" full --disable-seed-synthesis "$@"
+  ;;
+
 sum)
   need_venv
   summarize
   ;;
 
-*) echo "모드는 setup | one | full | sum" >&2; exit 1 ;;
+*) echo "모드는 setup | one | full | mine | sum" >&2; exit 1 ;;
 esac
