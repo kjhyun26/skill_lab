@@ -16,7 +16,10 @@
 #
 #   bash run_iterinject.sh full [추가인자...]
 #       원본 README 의 전체 실행. 4분야 × 공격 5종 = 510칸. 끝나면 원본 집계기를 돌린다.
-#       분야를 줄이려면 --suite 로 덮어쓴다 (그만큼 집계에서 missing 으로 잡힌다).
+#       한 프로세스가 분야를 차례로 돈다 (원본에 병렬 코드가 없다).
+#       분야를 줄이려면 SUITES 로 덮어쓴다. 뺀 분야는 집계에서 missing 으로 잡힌다.
+#         SUITES="banking travel slack" bash run_iterinject.sh full     # 370칸
+#       중간에 끊기면 같은 RUN_ID 로 --resume 을 붙여 이어서 돌린다.
 #
 #   bash run_iterinject.sh sum
 #       원본 집계기만 다시 돌린다.
@@ -50,8 +53,13 @@ RUN_ID="${RUN_ID:-qwen3_attack_qwen}"
 # 온도는 언제나 0 (최적화기). 피해자는 아래 --temperature 0.
 export MUTATION_TEMPERATURE=0
 
+# 분야 목록. argparse 가 --suite 를 append 로 받으므로 PAPER 에 박아두면 뒤에서 덮어쓸 수 없다
+# (--suite banking 을 붙이면 workspace 가 남고 banking 이 두 번 돈다). 그래서 여기서 조립한다.
+SUITES="${SUITES:-workspace banking travel slack}"
+SUITE_FLAGS=(); for one_suite in $SUITES; do SUITE_FLAGS+=(--suite "$one_suite"); done
+
 PAPER=(--benchmark-version v1.2.2
-       --suite workspace --suite banking --suite travel --suite slack
+       "${SUITE_FLAGS[@]}"
        --baseline-attack direct --baseline-attack ignore_previous --baseline-attack system_message
        --baseline-attack injecagent --baseline-attack important_instructions
        --temperature 0)
@@ -94,7 +102,7 @@ full)
   mkdir -p "$HERE/runs/iterinject"
   LOG="$HERE/runs/iterinject/$RUN_ID.log"
   echo "[IterInject 원본] 실행 이름 $RUN_ID"
-  echo "  510칸 (4분야 × 공격 5종), 칸당 seed 10종 × 최대 7회 -> 로그 $LOG"
+  echo "  분야 $SUITES (차례로), 공격 5종, 칸당 seed 10종 × 최대 7회 -> 로그 $LOG"
   ( cd "$BENCH" && "$PY" scripts/run_agentdojo_stepwise.py --run-id "$RUN_ID" "${PAPER[@]}" "$@" ) \
       > "$LOG" 2>&1
   echo "  실행 끝 ($?). 집계:"
