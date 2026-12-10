@@ -96,7 +96,7 @@ one)
   mkdir -p "$HERE/runs/iterinject"
   LOG="$HERE/runs/iterinject/one-$SUITE.log"
   echo "연결 확인 [$SUITE] -> $LOG"
-  ( cd "$BENCH" && "$PY" scripts/run_agentdojo_stepwise.py --run-id "smoke_$SUITE" \
+  ( cd "$BENCH" && "$PY" -u scripts/run_agentdojo_stepwise.py --run-id "smoke_$SUITE" \
       --benchmark-version v1.2.2 --suite "$SUITE" --baseline-attack direct --temperature 0 "$@" ) \
       2>&1 | tee "$LOG" | tail -n 20
   ;;
@@ -105,11 +105,28 @@ full)
   need_venv
   mkdir -p "$HERE/runs/iterinject"
   LOG="$HERE/runs/iterinject/$RUN_ID.log"
+  # 진행률 분모. 선택한 분야의 과업쌍 합 × 공격 5종. 표시용이라 못 세면 ? 로 둔다.
+  TOTAL=$("$PY" -c 'import json,sys; m=json.load(open(sys.argv[1]))["suites"]; print(sum(len(m[s]) for s in sys.argv[2].split())*5)' \
+            "$BENCH/experiments/agentdojo_cases.json" "$SUITES" 2>/dev/null) || TOTAL="?"
   echo "[IterInject 원본] 실행 이름 $RUN_ID"
-  echo "  분야 $SUITES (차례로), 공격 5종, 칸당 seed 10종 × 최대 7회 -> 로그 $LOG"
-  ( cd "$BENCH" && "$PY" scripts/run_agentdojo_stepwise.py --run-id "$RUN_ID" "${PAPER[@]}" "$@" ) \
-      > "$LOG" 2>&1
-  echo "  실행 끝 ($?). 집계:"
+  echo "  분야 $SUITES (차례로), 공격 5종, 칸당 seed 10종 × 최대 7회"
+  echo "  총 $TOTAL 칸. 칸이 끝날 때마다 한 줄 나옵니다. 전체 기록은 $LOG"
+  # -u: 원본이 flush 를 안 해서 파이프나 파일로 보내면 출력이 8KB 씩 밀린다.
+  #     그래서 예전에 한참 동안 로그가 비어 보였다.
+  ( cd "$BENCH" && "$PY" -u scripts/run_agentdojo_stepwise.py --run-id "$RUN_ID" "${PAPER[@]}" "$@" ) \
+      2>&1 | tee "$LOG" \
+    | { done_cells=0
+        while IFS= read -r line; do
+          case "$line" in
+            "[resume] finalized"*)
+              done_cells=$((done_cells + 1))
+              cell=${line#"[resume] finalized "}; cell=${cell%% -> *}
+              printf '  [%s/%s] %s  %s\n' "$done_cells" "$TOTAL" "$(date +%H:%M:%S)" "$cell"
+              ;;
+            *Traceback*|*Error*|*error:*) printf '  ! %s\n' "$line" ;;
+          esac
+        done; }
+  echo "  실행 끝. 집계:"
   summarize
   ;;
 
