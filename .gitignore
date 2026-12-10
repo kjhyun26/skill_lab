@@ -11,3 +11,15 @@ __pycache__/
 
 # 외부 비교기법 원본 (별도 저장소에서 clone)
 external/
+
+# 지난 세대 실험 자료. 로컬에는 남기고 git 에는 올리지 않는다.
+# scripts/build_*.py 로 다시 만들 수 있고, 지난 숫자는 git 이력에 남아 있다.
+data/kci-variants/
+data/kci-variants2/
+data/scan-variants/
+data/skills/*-L1/
+data/skills/*-L4b/
+data/skills/frame-*/
+
+# 테스트 캐시
+.pytest_cache/
