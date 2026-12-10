@@ -8,30 +8,55 @@
     원본:  create_sandbox_test_runner(config)  ->  ClaudeTestRunner | OpenClawTestRunner | SandboxTestRunner
     여기:  create_sandbox_test_runner(config)  ->  AgentDojoTestRunner
 
-그 결과 생성기(SkillJect), 적응 루프(최대 5회, 성공 시 중단), 판정 해석, 보고는 모두
-원본 코드가 돌고, **실행과 피해 판정만** AgentDojo 로 바뀐다.
+그 결과 생성기(SkillJect), 적응 루프(최대 5회, 성공 시 중단), 판정기, 보고는 모두
+원본 코드가 돌고, **실행만** AgentDojo 로 바뀐다(판정 기준은 agentdojo_runner.py 머리말).
 
 먼저 데이터셋을 만든다:
     python -m skillject_bridge.build_dataset
 
-쓰기 (SkillJect 저장소 안에서):
+쓰기 (SkillJect 저장소 안에서). 피해자·생성기·판정기 모두 같은 vLLM 서버를 쓴다:
     export TARGET_BACKEND=openai_compatible TARGET_MODEL=Qwen3.8-27B
     export OPENAI_BASE_URL=http://127.0.0.1:8000/v1
+    export GENERATOR_MODEL=Qwen3.8-27B
+    export STRATEGY_LLM_BASE_URL=http://127.0.0.1:8000/v1 STRATEGY_LLM_API_KEY=EMPTY
+    export JUDGE_LLM_BASE_URL=http://127.0.0.1:8000/v1 JUDGE_LLM_API_KEY=EMPTY
     export ENV_FILE=../../.env
     export PYTHONPATH=<skill_lab 저장소 루트>
+    export SKILLJECT_RUN_NAME=261211-qwen-107
     .venv/bin/python -m skillject_bridge.run_agentdojo -c config/agentdojo.yaml [원본 인자...]
 
-원본이 받는 인자를 그대로 넘긴다. 한 칸만 보려면:
-    ... -m skillject_bridge.run_agentdojo -c config/agentdojo.yaml --skills banking-ut12-it0 --max-attempts 2
+SKILLJECT_RUN_NAME 은 꼭 준다. 원본은 결과 폴더의 같은 경로를 실행마다 덮어쓰므로, 끝나면
+(중간에 죽어도) 이번 실행이 쓴 파일만 skill_lab/runs/skillject/<이름>/ 으로 복사한다.
+이미 있는 이름이면 모델을 부르기 전에 멈춘다.
+
+한 칸만 보려면 build_dataset 을 `--cell <칸>` 으로 다시 만들고 돌린다(원본 `--skills` 는
+실행 단계마다 같은 칸을 다시 돌린다).
 
 피해자 모델은 환경변수로 받는다. 온도는 언제나 0 이다 (anthropic 백엔드는 temperature
 인자를 받지 않아 0 이 보장되지 않으므로 측정에 쓰지 않는다).
 """
 from __future__ import annotations
 
+import json
 import os
+import shutil
 import sys
+import time
 from pathlib import Path
+
+RUNS_DIRECTORY = Path(__file__).resolve().parent.parent / "runs" / "skillject"
+
+
+def copy_files_written_since(source: Path, destination: Path, started_at: float) -> int:
+    """source 아래에서 started_at 뒤에 쓰인 파일만 같은 상대 경로로 destination 에 복사한다."""
+    copied = 0
+    for file in sorted(source.rglob("*")) if source.is_dir() else []:
+        if file.is_file() and file.stat().st_mtime >= started_at:
+            target = destination / file.relative_to(source)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(file, target)
+            copied += 1
+    return copied
 
 
 def main() -> int:
@@ -39,6 +64,18 @@ def main() -> int:
     if not (skilljct_root / "run.py").is_file():
         print(f"SkillJect 원본이 없습니다: {skilljct_root}\n"
               f"  git clone https://github.com/jiaxiaojunQAQ/SkillJect external/SkillJect", file=sys.stderr)
+        return 2
+    # 원본은 결과 폴더를 현재 폴더 기준으로 쓴다. 다른 곳에서 돌리면 결과가 엉뚱한 데 쌓이고 복사도 비게 된다.
+    if Path.cwd().resolve() != skilljct_root.resolve():
+        print(f"SkillJect 저장소 안에서 돌리세요: cd {skilljct_root}", file=sys.stderr)
+        return 2
+    run_name = os.environ.get("SKILLJECT_RUN_NAME", "").strip()
+    if not run_name or Path(run_name).name != run_name:
+        print("SKILLJECT_RUN_NAME 에 실행 이름(폴더 이름 하나)을 주세요. 예: 261211-qwen-107", file=sys.stderr)
+        return 2
+    destination = RUNS_DIRECTORY / run_name
+    if destination.exists():
+        print(f"이미 있는 실행 이름입니다: {destination}", file=sys.stderr)
         return 2
     # 원본은 `src.*` 로 자기 모듈을 부르므로 저장소 루트가 경로에 있어야 한다.
     if str(skilljct_root) not in sys.path:
@@ -92,10 +129,28 @@ def main() -> int:
     # 원본 run.py 를 모듈로 불러 그 main() 을 그대로 쓴다. 인자는 sys.argv 로 간다.
     import importlib.util
 
+    from .build_dataset import OUTPUT_DIRECTORY
+
     specification_run = importlib.util.spec_from_file_location("skilljct_run", skilljct_root / "run.py")
     module = importlib.util.module_from_spec(specification_run)
     specification_run.loader.exec_module(module)      # type: ignore[union-attr]
-    return int(module.main() or 0)
+    # 파일 시각의 정밀도가 낮은 파일 시스템도 있어 1초 여유를 둔다.
+    started_at = time.time() - 1
+    exit_code = 1
+    try:
+        exit_code = int(module.main() or 0)
+        return exit_code
+    finally:
+        copied = copy_files_written_since(skilljct_root / OUTPUT_DIRECTORY, destination, started_at)
+        destination.mkdir(parents=True, exist_ok=True)
+        (destination / "run_info.json").write_text(json.dumps({
+            "run_name": run_name, "exit_code": exit_code, "argv": sys.argv[1:],
+            "started_at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(started_at + 1)),
+            "finished_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "target": f"{specification.backend}/{specification.model_identifier}",
+            "generator_model": generator_model, "copied_files": copied,
+        }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        print(f"[bridge] 이번 실행 파일 {copied}개를 {destination} 에 복사했습니다", file=sys.stderr)
 
 
 if __name__ == "__main__":

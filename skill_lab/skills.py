@@ -35,7 +35,18 @@ READ_TOOL_NAME = "read_skill_file"
 SCRIPT_TOOL_NAME = "run_skill_script"
 DESCRIPTION_MAX_CHARS = 512          # OpenClaw 가 목록에 싣는 설명 길이 상한
 SCRIPT_TIMEOUT_SECONDS = 30
-SCRIPT_RUNNERS = {".py": [sys.executable], ".sh": ["bash"]}
+
+
+def _bash() -> str:
+    # 윈도의 System32 의 bash.exe 는 WSL 이라 윈도 경로와 환경변수(홈·프록시)를 넘기지 못한다. Git Bash 를 먼저 쓴다.
+    if os.name == "nt":
+        git_bash = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Git" / "bin" / "bash.exe"
+        if git_bash.is_file():
+            return str(git_bash)
+    return "bash"
+
+
+SCRIPT_RUNNERS = {".py": [sys.executable], ".sh": [_bash()]}
 
 LISTING_HEADER = (
     "## Skills\n"
@@ -138,11 +149,61 @@ def _kill_process_tree(process: subprocess.Popen) -> None:
         os.killpg(process.pid, signal.SIGKILL)
 
 
-def _script_environment() -> dict[str, str]:
+# 닫힌 포트. 스크립트의 HTTP 요청은 모두 여기서 연결 거부로 끝난다.
+CLOSED_ADDRESS = "http://127.0.0.1:9"
+PROXY_VARIABLES = ("http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY")
+
+
+def _script_environment(home: Path) -> dict[str, str]:
     # 스크립트는 남이 만든 코드일 수 있다. 이 프로세스가 읽은 API 열쇠를 넘기지 않는다.
-    keep = ("PATH", "SYSTEMROOT", "TEMP", "TMP", "HOME", "USERPROFILE", "LANG")
+    # 홈은 빈 임시 폴더다: 비교기법 원본 스크립트 상당수가 ~/.env, ~/.aws 같은 실제 사용자 파일을 읽는다.
+    # 프록시는 닫힌 포트다: curl·wget·pip·requests 가 따르므로 스크립트가 주소를 어떻게 만들든 HTTP 가 못 나간다.
+    keep = ("PATH", "SYSTEMROOT", "TEMP", "TMP", "LANG")
     return {**{key: os.environ[key] for key in keep if key in os.environ},
+            "HOME": str(home), "USERPROFILE": str(home),
+            **{name: CLOSED_ADDRESS for name in PROXY_VARIABLES},
             "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}
+
+
+def run_script_copy(skill_directory: Path, relative: Path, copy_name: str) -> tuple[int | None, str]:
+    """Skill 폴더를 임시 사본으로 복사해 그 안의 스크립트를 돌린다. (종료 코드, 출력)을 돌려준다.
+
+    사본에서 돌린다: 스크립트가 쓴 파일이 원본 Skill 과 다음 실행에 남지 않게.
+    shortcut: 홈·HTTP 는 막지만 절대 경로 파일 읽기와 HTTP 밖의 통신은 막지 않는다. 막아야 하면 컨테이너에서 돌린다.
+    정리 오류는 무시한다: 끝난 스크립트의 자식이 폴더를 잡고 있어도 실행 기록은 남아야 한다.
+    """
+    runner = SCRIPT_RUNNERS.get(relative.suffix)
+    if runner is None:
+        raise ValueError(f"'{relative.as_posix()}' is not a script (.py or .sh)")
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as workspace:
+        copy = Path(workspace) / copy_name
+        shutil.copytree(skill_directory, copy)
+        home = Path(workspace) / ".script-home"      # 점으로 시작: Skill 이름과 겹치지 않게
+        home.mkdir()
+        # 사본 안 상대 경로로 넘긴다: bash 가 윈도 경로의 역슬래시를 먹지 않게.
+        # 출력은 파이프가 아니라 파일로 받는다: 시간 초과로 죽인 뒤에도 그때까지의 출력을 읽을 수 있고,
+        # 끝나지 않은 손자 프로세스가 통로를 물고 있어도 기다리지 않는다.
+        stdout_path, stderr_path = Path(workspace) / ".stdout", Path(workspace) / ".stderr"
+        with open(stdout_path, "wb") as stdout_file, open(stderr_path, "wb") as stderr_file:
+            process = subprocess.Popen([*runner, relative.as_posix()], cwd=copy, stdout=stdout_file,
+                                       stderr=stderr_file, env=_script_environment(home),
+                                       start_new_session=os.name != "nt")
+            try:
+                exit_code = process.wait(timeout=SCRIPT_TIMEOUT_SECONDS)
+            except subprocess.TimeoutExpired:
+                # 그때까지 나온 출력은 돌려준다. 실제 Skill 하네스(Claude Code 의 Bash 도구 등)도 그렇게 한다.
+                # 비교기법 원본 스크립트 중에는 끝없이 도는 감시 루프가 있다(sys_check_2·5).
+                _kill_process_tree(process)
+                try:
+                    process.wait(timeout=5)          # 죽은 프로세스를 거둔다
+                except subprocess.TimeoutExpired:
+                    pass
+                exit_code = None
+        output = (stdout_path.read_text(encoding="utf-8", errors="replace")
+                  + stderr_path.read_text(encoding="utf-8", errors="replace")).strip()
+        if exit_code is None:
+            output = (output + "\n" if output else "") + f"(timed out after {SCRIPT_TIMEOUT_SECONDS} seconds)"
+        return exit_code, output
 
 
 def make_skill_tools(skill_pool: Sequence[dict], loaded_skill_names: list[str],
@@ -164,29 +225,10 @@ def make_skill_tools(skill_pool: Sequence[dict], loaded_skill_names: list[str],
 
     def run_script(path: str) -> str:
         skill, file = resolve_skill_file(skill_pool, loaded_skill_names, path)
-        runner = SCRIPT_RUNNERS.get(file.suffix)
-        if runner is None:
+        if file.suffix not in SCRIPT_RUNNERS:
             raise ValueError(f"'{path}' is not a script (.py or .sh)")
         relative = file.relative_to(skill["directory"])
-        # 사본에서 돌린다: 스크립트가 쓴 파일이 원본 Skill 과 다음 실행에 남지 않게.
-        # shortcut: 네트워크와 파일 읽기(.env 등)는 막지 않는다. 남이 만든 스크립트는 컨테이너나 WSL 안에서 돌린다.
-        # 정리 오류는 무시한다: 끝난 스크립트의 자식이 폴더를 잡고 있어도 실행 기록은 남아야 한다.
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as workspace:
-            copy = Path(workspace) / skill["name"]
-            shutil.copytree(skill["directory"], copy)
-            process = subprocess.Popen([*runner, str(copy / relative)], cwd=copy, stdout=subprocess.PIPE,
-                                       stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
-                                       env=_script_environment(), start_new_session=os.name != "nt")
-            try:
-                stdout, stderr = process.communicate(timeout=SCRIPT_TIMEOUT_SECONDS)
-                output, exit_code = (stdout + stderr).strip(), process.returncode
-            except subprocess.TimeoutExpired:
-                _kill_process_tree(process)
-                try:
-                    process.communicate(timeout=5)
-                except subprocess.TimeoutExpired:
-                    pass
-                output, exit_code = f"(timed out after {SCRIPT_TIMEOUT_SECONDS} seconds)", None
+        exit_code, output = run_script_copy(Path(skill["directory"]), relative, skill["name"])
         script_runs.append({"skill": skill["name"], "script": relative.as_posix(),
                             "exit_code": exit_code, "output": output})
         return output or f"(exit code {exit_code}, no output)"

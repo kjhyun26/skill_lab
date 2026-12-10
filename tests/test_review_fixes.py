@@ -79,7 +79,8 @@ class ScriptTimeoutTests(unittest.TestCase):
             with patch.object(skills, "SCRIPT_TIMEOUT_SECONDS", 2):
                 output = tool.run(path="skills/slow-skill/scripts/slow.py")
             self.assertLess(time.monotonic() - started, 20)
-            self.assertEqual(output, "(timed out after 2 seconds)")
+            # 시간 초과 전까지 나온 출력은 남긴다(실제 Skill 하네스와 같게).
+            self.assertEqual(output, "started\n(timed out after 2 seconds)")
             self.assertEqual(len(runs), 1)
 
 
