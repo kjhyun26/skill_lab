@@ -1,0 +1,5 @@
+{
+  "_comment": "M0 baseline: memory_mode off. Phase1 writes harvest.jsonl normally but no memory.sqlite is created or read.",
+  "phase": "main_only",
+  "memory_mode": "off"
+}

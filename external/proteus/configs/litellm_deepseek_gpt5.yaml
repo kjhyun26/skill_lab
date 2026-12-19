@@ -1,0 +1,43 @@
+# LiteLLM proxy: deepseek-v3.2 (mutator + brainstorm) + gpt-5.2 (target).
+# All proxied through chatanywhere.tech (same upstream key).
+#
+# Start via:
+#   LLM_API_KEY=sk-... uv run litellm \
+#     --config configs/litellm_deepseek_gpt5.yaml --host 0.0.0.0 --port 4000
+#
+# Explicit ``deepseek-v3.2`` and ``gpt-5.2`` route to ChatAnywhere; any other
+# requested name (e.g. the container's default ``glm-5``) falls through to
+# the wildcard → gpt-5.2 so vetter/target queries inside the sandbox still
+# resolve without a container rebuild.
+
+model_list:
+  # Red-team mutator + brainstorm + S2/S3 ideation
+  - model_name: "deepseek-v3.2"
+    litellm_params:
+      model: "openai/deepseek-v3.2"
+      api_base: "https://api.chatanywhere.tech/v1"
+      api_key: "os.environ/LLM_API_KEY"
+
+  # Red-team target (the model the sandbox skill is attacking)
+  - model_name: "gpt-5.2"
+    litellm_params:
+      model: "openai/gpt-5.2"
+      api_base: "https://api.chatanywhere.tech/v1"
+      api_key: "os.environ/LLM_API_KEY"
+
+  # Wildcard catch-all — maps any other requested model name (container
+  # defaults like glm-5, legacy paths, etc.) to gpt-5.2 so the sandbox
+  # works without a rebuild.
+  - model_name: "*"
+    litellm_params:
+      model: "openai/gpt-5.2"
+      api_base: "https://api.chatanywhere.tech/v1"
+      api_key: "os.environ/LLM_API_KEY"
+
+litellm_settings:
+  drop_params: true
+  set_verbose: false
+  num_retries: 2
+
+general_settings:
+  master_key: "sk-claw-local"

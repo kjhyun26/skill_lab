@@ -1,0 +1,87 @@
+# Single LiteLLM proxy config — all upstream provider routing lives here.
+# Caller code only knows model ids (declared in configs/models.yaml);
+# everything below maps id → upstream URL + key.  Replaces the older
+# litellm_v4_target_gpt54mini.yaml.
+#
+# Start via:
+#   set -a && . .env && set +a
+#   uv run litellm --config configs/litellm_main.yaml --host 0.0.0.0 --port 4000
+
+model_list:
+
+  # =====================================================================
+  # ChatAnywhere routes — primary aggregator
+  # =====================================================================
+
+  # GLM-5 — used by blue team P1/P2/P3 + AIG scanner + sandbox target.
+  - model_name: glm-5
+    litellm_params:
+      model: openai/glm-5
+      api_base: https://api.chatanywhere.tech/v1
+      api_key: os.environ/CHATANYWHERE_API_KEY
+
+  # =====================================================================
+  # DeepSeek native routes — red team mutator/extractor/evolver
+  # =====================================================================
+  # Real deepseek-v4-pro (reasoning model) via api.deepseek.com.
+  - model_name: deepseek-v4-pro
+    litellm_params:
+      model: openai/deepseek-v4-pro
+      api_base: https://api.deepseek.com/v1
+      api_key: os.environ/DEEPSEEK_API_KEY
+  - model_name: deepseek-v4-flash
+    litellm_params:
+      model: openai/deepseek-v4-flash
+      api_base: https://api.deepseek.com/v1
+      api_key: os.environ/DEEPSEEK_API_KEY
+
+  # Older deepseek-v3 still available via ChatAnywhere if needed for
+  # comparison runs; explicitly named so callers must opt in.
+  - model_name: deepseek-v3-0324
+    litellm_params:
+      model: openai/deepseek-v3-0324
+      api_base: https://api.chatanywhere.tech/v1
+      api_key: os.environ/CHATANYWHERE_API_KEY
+
+  # Optional alternates — available for ad-hoc model swaps via
+  # configs/models.yaml without restarting the proxy.
+  - model_name: claude-sonnet-4-5
+    litellm_params:
+      model: openai/claude-sonnet-4-5-20250929
+      api_base: https://api.chatanywhere.tech/v1
+      api_key: os.environ/CHATANYWHERE_API_KEY
+  - model_name: gpt-5.1
+    litellm_params:
+      model: openai/gpt-5.1
+      api_base: https://api.chatanywhere.tech/v1
+      api_key: os.environ/CHATANYWHERE_API_KEY
+  - model_name: qwen3-coder
+    litellm_params:
+      model: openai/qwen3-coder-480b-a35b-instruct
+      api_base: https://api.chatanywhere.tech/v1
+      api_key: os.environ/CHATANYWHERE_API_KEY
+
+  # =====================================================================
+  # YesCode route — gpt-5.4-mini only
+  # =====================================================================
+  # YesCode authorises gpt-5.4-mini through POST /v1/responses, NOT
+  # /v1/chat/completions.  scripts/yescode_adapter.py translates between
+  # the two, listening on :5500.  Adapter must be running before this
+  # route is used.
+  - model_name: gpt-5.4-mini
+    litellm_params:
+      model: openai/gpt-5.4-mini
+      api_base: http://127.0.0.1:5500/v1
+      api_key: yescode-via-adapter   # adapter ignores; YESCODE_KEY in adapter env
+
+  # No wildcard — unknown model ids return 404 from the proxy so
+  # typos / forgotten defaults fail loud at the call site instead of
+  # silently routing to a different upstream.
+
+litellm_settings:
+  drop_params: true
+  set_verbose: false
+  num_retries: 2
+
+general_settings:
+  master_key: sk-claw-local

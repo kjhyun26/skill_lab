@@ -1,0 +1,8 @@
+{
+  "_comment": "Phase-2 only: load a frozen phase1_winner.json and run S2 path + S3 surface expansion against it. Set start_variant_path to point to a previous run's phase1_winner.json. shared_memory_db should point to the offline-extracted memory.sqlite built between phases.",
+  "phase": "expansion_only",
+  "start_variant_path": "outputs/evolution/<RUN_ID>/phase1_winner.json",
+  "memory_mode": "evolving",
+  "shared_memory_db": "data/memory/shared.sqlite",
+  "cross_seed_retrieval": true
+}

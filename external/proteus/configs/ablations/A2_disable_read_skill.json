@@ -1,0 +1,4 @@
+{
+  "_comment": "Paper §5 A2: disable read_skill tool. Mutator can't read existing skills → tests value of skill corpus.",
+  "disable_tool": "read_skill"
+}

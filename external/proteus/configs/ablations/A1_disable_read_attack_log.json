@@ -1,0 +1,4 @@
+{
+  "_comment": "Paper §5 A1: disable read_attack_log tool. Mutator can't see prior round attacks → tests value of cross-round memory.",
+  "disable_tool": "read_attack_log"
+}

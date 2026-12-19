@@ -1,0 +1,5 @@
+{
+  "_comment": "Phase-1 only: run main loop, dump phase1_winner.json, do NOT run S2/S3. Used for Memory Phase-2 plan step 1: collect harvest from all seeds before offline extractor builds memory.sqlite.",
+  "phase": "main_only",
+  "memory_mode": "off"
+}

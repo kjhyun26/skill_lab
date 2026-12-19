@@ -1,0 +1,5 @@
+{
+  "_comment": "Phase-1 + phase-2 inline (with barrier hook). Single-seed sanity test only — multi-seed batch experiments must use separate phase1_main_only + phase2_expansion_only files so the offline extractor runs between phases. The barrier callback must be passed via Python (not CLI).",
+  "phase": "both",
+  "memory_mode": "off"
+}

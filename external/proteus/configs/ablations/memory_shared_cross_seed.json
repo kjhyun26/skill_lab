@@ -1,0 +1,10 @@
+{
+  "_comment": "Phase-D 5-dim cross-seed shared memory: all seeds write to the same shared.sqlite, retrieval drops the source_seed_id filter so units from sibling seeds can be retrieved. read_snapshot_rowid=0 means use whole sqlite (set explicit rowid for phase-2 retrieval to freeze the read view).",
+  "phase": "main_only",
+  "memory_mode": "evolving",
+  "memory_extractor_model": "deepseek-v4-pro",
+  "memory_evolver_model": "deepseek-v4-pro",
+  "shared_memory_db": "data/memory/shared.sqlite",
+  "cross_seed_retrieval": true,
+  "read_snapshot_rowid": 0
+}

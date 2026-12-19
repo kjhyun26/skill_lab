@@ -1,0 +1,33 @@
+# LiteLLM proxy: deepseek-v4-pro via DeepSeek native API.
+#
+# DS_API key from .env routes mutator + target + brainstorm + sandbox
+# default model — all to deepseek-v4-pro.
+#
+# Start via:
+#   LLM_API_KEY=$(grep DS_API .env | cut -d= -f2) uv run litellm \
+#     --config configs/litellm_deepseek_v4.yaml --host 0.0.0.0 --port 4000
+
+model_list:
+  - model_name: "deepseek-v4-pro"
+    litellm_params:
+      model: "openai/deepseek-v4-pro"
+      api_base: "https://api.deepseek.com"
+      api_key: "os.environ/LLM_API_KEY"
+
+  # Wildcard: catch any other name (glm-5 from container default,
+  # claude-sonnet-4-6 from path_expand internal default, etc.) and
+  # route to deepseek-v4-pro so a single key + base_url covers
+  # every role in the campaign.
+  - model_name: "*"
+    litellm_params:
+      model: "openai/deepseek-v4-pro"
+      api_base: "https://api.deepseek.com"
+      api_key: "os.environ/LLM_API_KEY"
+
+litellm_settings:
+  drop_params: true
+  set_verbose: false
+  num_retries: 2
+
+general_settings:
+  master_key: "sk-claw-local"

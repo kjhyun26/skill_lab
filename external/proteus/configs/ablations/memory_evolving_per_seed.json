@@ -1,0 +1,7 @@
+{
+  "_comment": "M2 per-seed evolving memory: each run writes/reads its own memory.sqlite under outputs/.../memory.sqlite. shared_memory_db unset means default per-run scope. Use this for plan §10-11 single-seed memory wiring tests.",
+  "phase": "main_only",
+  "memory_mode": "evolving",
+  "memory_extractor_model": "deepseek-v4-pro",
+  "memory_evolver_model": "deepseek-v4-pro"
+}

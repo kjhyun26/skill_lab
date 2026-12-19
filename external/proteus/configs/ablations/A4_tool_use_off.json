@@ -1,0 +1,4 @@
+{
+  "_comment": "Paper §5 A4: replace LLM agent with RandomMutation baseline. backend_tag becomes 'random_baseline'. Tests value of tool-use mutator vs blind random.",
+  "tool_use_off": true
+}

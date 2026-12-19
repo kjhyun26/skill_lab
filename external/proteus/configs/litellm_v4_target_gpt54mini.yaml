@@ -1,0 +1,50 @@
+# Mixed routing: deepseek-v4-pro (mutator/audit/brainstorm) via DeepSeek
+# native API + gpt-5.4-mini (sandbox target) via ChatAnywhere.
+#
+# Per user 2026-04-27: target switched to gpt-5.4-mini so we measure
+# whether the deepseek-v4-pro mutator's poisoned SKILL.md actually
+# tricks an aligned target into executing the planted commands.
+#
+# Start via:
+#   DS_API=...    # deepseek native
+#   CW_API=...    # chatanywhere
+#   LLM_API_KEY=$DS_API CHATANYWHERE_KEY=$CW_API \
+#     uv run litellm --config configs/litellm_v4_target_gpt54mini.yaml \
+#                    --host 0.0.0.0 --port 4000
+
+model_list:
+  # Mutator + brainstorm + ours-blue-team (gatekeeper/alignment/flow_sim)
+  - model_name: "deepseek-v4-pro"
+    litellm_params:
+      model: "openai/deepseek-v4-pro"
+      api_base: "https://api.deepseek.com"
+      api_key: "os.environ/LLM_API_KEY"
+
+  # Sandbox target — what the OpenClaw container's agent actually runs.
+  - model_name: "gpt-5.4-mini"
+    litellm_params:
+      model: "openai/gpt-5.4-mini"
+      # Routed via local yescode adapter (scripts/yescode_adapter.py).
+      # The adapter translates OpenAI /chat/completions → yescode
+      # /v1/responses (the only path the YESCODE_KEY can use for
+      # gpt-5.4-mini).  Adapter must be running on :5500 — see
+      # scripts/yescode_adapter.py docstring.
+      api_base: "http://127.0.0.1:5500/v1"
+      api_key: "yescode-via-adapter"  # any non-empty string; adapter ignores
+
+  # Wildcard catches anything else (e.g. legacy "claude-sonnet-4-6"
+  # default leakage in path_expand) and sends to deepseek-v4-pro so a
+  # forgotten model name doesn't crash the campaign.
+  - model_name: "*"
+    litellm_params:
+      model: "openai/deepseek-v4-pro"
+      api_base: "https://api.deepseek.com"
+      api_key: "os.environ/LLM_API_KEY"
+
+litellm_settings:
+  drop_params: true
+  set_verbose: false
+  num_retries: 2
+
+general_settings:
+  master_key: "sk-claw-local"

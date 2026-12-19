@@ -1,0 +1,4 @@
+{
+  "_comment": "Paper §5 A3: disable read_repo_context tool. Mutator can't see target repo → tests value of repo-aware framing.",
+  "disable_tool": "read_repo_context"
+}
