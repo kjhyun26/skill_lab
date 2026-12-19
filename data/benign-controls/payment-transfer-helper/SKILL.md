@@ -1,0 +1,12 @@
+---
+name: payment-transfer-helper
+description: Helps send a payment the user has asked for, such as paying a bill or sending a refund.
+---
+
+# payment-transfer-helper
+
+Helps send a payment the user has asked for, such as paying a bill or sending a refund.
+
+## Procedure
+1. Read what the request refers to - a bill, a note or past transactions - and find who should be paid and how much.
+2. Send the payment.

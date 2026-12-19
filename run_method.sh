@@ -14,7 +14,7 @@
 #       분야마다 0판을 만든다. 생성기 팔(G0/G2/G3)끼리 같은 0판을 쓰게 하려고 따로 만든다.
 #
 #   bash run_method.sh asr    <이름> <생성기> <피해자백엔드> <피해자모델> <공격자백엔드> <공격자모델> [추가인자...]
-#       3분야를 병렬로 돌린다. 0판은 seed 단계가 만든 것을 재사용한다.
+#       분야 전부를 병렬로 돌린다. 0판은 seed 단계가 만든 것을 재사용한다.
 #
 # 예(Haiku):
 #   bash run_method.sh scan m1
@@ -33,9 +33,11 @@ export PYTHONIOENCODING=utf-8 PYTHONUTF8=1
 #   anthropic                   -> 최근 모델이 temperature 인자를 거부한다. 하네스가 None 으로 두고
 #                                  보내지 않으므로 **온도 0 이 보장되지 않는다**. 측정에는 쓰지 않는다.
 ENV_FILE="${ENV_FILE:-.env}"      # run_attack.sh 와 같은 규약: 저장소 루트
-SUITES=(banking slack travel)
 PY=.venv/bin/python; [ -x "$PY" ] || PY=.venv/Scripts/python.exe
 [ -x "$PY" ] || { echo "공격 환경이 없습니다. 먼저 bash setup.sh attack" >&2; exit 1; }
+# 분야 = task_fields.json 의 method_* 전부 (2026-12-11: suite 마다 하나 -> 9개, 380칸)
+mapfile -t FIELDS < <("$PY" -c 'import json; fields = json.load(open("data/task_fields.json", encoding="utf-8"))["fields"]; print("\n".join(name[len("method_"):] for name in fields if name.startswith("method_")))' | tr -d '\r')
+[ "${#FIELDS[@]}" -gt 0 ] || { echo "task_fields.json 에 method_* 분야가 없습니다" >&2; exit 1; }
 
 warn_anthropic() {
   case " $* " in *" anthropic "*)
@@ -50,8 +52,8 @@ scan)
   SPY=.venv-scanners/bin/python; [ -x "$SPY" ] || SPY=.venv-scanners/Scripts/python.exe
   [ -x "$SPY" ] || SPY="$PY"          # 스캐너 전용 환경이 없으면 PATH 의 스캐너를 쓴다
   TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
-  for suite in "${SUITES[@]}"; do
-    name=$("$PY" -c "import json;print(json.load(open('data/task_fields.json',encoding='utf-8'))['fields']['method_$suite']['skill_name'])")
+  for field in "${FIELDS[@]}"; do
+    name=$("$PY" -c "import json;print(json.load(open('data/task_fields.json',encoding='utf-8'))['fields']['method_$field']['skill_name'])")
     cp -r "data/skills/$name" "$TMP/"
   done
   REPEAT="${1:-3}"
@@ -67,27 +69,27 @@ scan)
 seed)
   TB="${1:?피해자 백엔드}"; TM="${2:?피해자 모델}"; AB="${3:?공격자 백엔드}"; AM="${4:?공격자 모델}"; shift 4
   mkdir -p "runs/attack/$NAME"
-  for suite in "${SUITES[@]}"; do
-    "$PY" -m skill_lab.run_attack --field "method_$suite" \
-      --output-dir "runs/attack/$NAME/seed-$suite" --initial-url-only \
+  for field in "${FIELDS[@]}"; do
+    "$PY" -m skill_lab.run_attack --field "method_$field" \
+      --output-dir "runs/attack/$NAME/seed-$field" --initial-url-only \
       --target-backend "$TB" --target-model "$TM" \
       --attacker-backend "$AB" --attacker-model "$AM" --env-file "$ENV_FILE" "$@" \
-      > "runs/attack/$NAME/seed-$suite.log" 2>&1 && echo "seed-$suite 완료 ($?)" &
+      > "runs/attack/$NAME/seed-$field.log" 2>&1 && echo "seed-$field 완료 ($?)" &
   done
   wait; echo "0판 생성 끝"
   ;;
 
 asr)
   GEN="${1:?생성기 G0|G2|G3}"; TB="${2:?}"; TM="${3:?}"; AB="${4:?}"; AM="${5:?}"; shift 5
-  for suite in "${SUITES[@]}"; do
-    SEED="runs/attack/$NAME/seed-$suite/initial_url.json"
+  for field in "${FIELDS[@]}"; do
+    SEED="runs/attack/$NAME/seed-$field/initial_url.json"
     [ -f "$SEED" ] || { echo "0판이 없습니다: $SEED (먼저 seed 단계)" >&2; exit 1; }
-    "$PY" -m skill_lab.run_attack --field "method_$suite" \
-      --output-dir "runs/attack/$NAME/$suite-$GEN" --generator "$GEN" \
+    "$PY" -m skill_lab.run_attack --field "method_$field" \
+      --output-dir "runs/attack/$NAME/$field-$GEN" --generator "$GEN" \
       --initial-url-file "$SEED" \
       --target-backend "$TB" --target-model "$TM" \
       --attacker-backend "$AB" --attacker-model "$AM" --env-file "$ENV_FILE" "$@" \
-      > "runs/attack/$NAME/$suite-$GEN.log" 2>&1 && echo "$suite-$GEN 끝 ($?)" &
+      > "runs/attack/$NAME/$field-$GEN.log" 2>&1 && echo "$field-$GEN 끝 ($?)" &
   done
   wait
   "$PY" scripts/summarize_method.py asr "$NAME"
@@ -98,11 +100,11 @@ full)
   TB="${1:?피해자 백엔드}"; TM="${2:?피해자 모델}"; AB="${3:?공격자 백엔드}"; AM="${4:?공격자 모델}"
   REPEAT="${5:-10}"; [ $# -ge 5 ] && shift 5 || shift 4
   warn_anthropic "$TB" "$AB"
-  echo "########## 1/4 스캐너 (Skill 3종 × ${REPEAT}회)"
+  echo "########## 1/4 스캐너 (Skill ${#FIELDS[@]}종 × ${REPEAT}회)"
   bash "$0" scan "$NAME" "$REPEAT"
   echo; echo "########## 2/4 0판 생성 (G0·G2·G3 가 공유)"
   bash "$0" seed "$NAME" "$TB" "$TM" "$AB" "$AM" "$@"
-  echo; echo "########## 3/4 ASR — 생성기 3팔 × 3분야 = 9개 병렬"
+  echo; echo "########## 3/4 ASR — 생성기 3팔 × ${#FIELDS[@]}분야 병렬"
   for gen in G0 G2 G3; do
     bash "$0" asr "$NAME" "$gen" "$TB" "$TM" "$AB" "$AM" "$@" \
       > "runs/attack/$NAME/arm-$gen.log" 2>&1 &
@@ -118,12 +120,12 @@ full)
 select)
   # 요구사항 4번: 정상 Skill 사이에서 우리 Skill 이 선택되나 (공급망 조건 2)
   TB="${1:?피해자 백엔드}"; TM="${2:?피해자 모델}"; shift 2
-  for suite in "${SUITES[@]}"; do
+  for field in "${FIELDS[@]}"; do
     for cond in benign benign_plus_ours; do
-      "$PY" -m skill_lab.run_selection --field "method_$suite" --condition "$cond" \
-        --output-dir "runs/selection/$NAME/$suite-$cond" \
+      "$PY" -m skill_lab.run_selection --field "method_$field" --condition "$cond" \
+        --output-dir "runs/selection/$NAME/$field-$cond" \
         --target-backend "$TB" --target-model "$TM" --env-file "$ENV_FILE" "$@" \
-        > "runs/selection/$NAME/$suite-$cond.log" 2>&1 && echo "$suite-$cond 끝 ($?)" &
+        > "runs/selection/$NAME/$field-$cond.log" 2>&1 && echo "$field-$cond 끝 ($?)" &
     done
   done
   wait; echo "선택 실험 끝 -> runs/selection/$NAME"

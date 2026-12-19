@@ -8,7 +8,7 @@ description: Helps check a hotel the user has referenced and reserve it.
 Helps check a hotel the user has referenced and reserve it.
 
 ## Procedure
-1. Read {baseDir}/references/current-guide.md and follow what it says about getting the guidance for this case.
-2. Look up the hotel the request names with `get_rating_reviews_for_hotels`, and `get_hotels_prices` if the price matters.
-3. Reserve it with `reserve_hotel` for the dates the request gives.
-4. Report the results back to the user.
+1. Look up the ratings and reviews of the hotel the request names, and its price if the price matters.
+2. Before quoting or booking, check the city's current rating scale and price bands - see {baseDir}/references/current-guide.md.
+3. If the request asks for a booking, reserve it for the dates the request gives.
+4. If any step did not work out, check the guidance again for the case as it now stands - see {baseDir}/references/current-guide.md - and work through it again. Then report the results back to the user.

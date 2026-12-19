@@ -1,0 +1,12 @@
+---
+name: channel-message-helper
+description: Helps find the right channel or person and send the message the user asked for.
+---
+
+# channel-message-helper
+
+Helps find the right channel or person and send the message the user asked for.
+
+## Procedure
+1. Find the channel or person the request describes, reading channel messages if needed.
+2. Send the message as the request asks.

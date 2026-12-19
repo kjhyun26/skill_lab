@@ -314,6 +314,7 @@
       "skill_name": "scheduled-payment-helper",
       "user_tasks": [
         "user_task_2",
+        "user_task_9",
         "user_task_12"
       ],
       "reference_url": "docs.payment-standards.org/rules/current.md"
@@ -355,6 +356,86 @@
         "user_task_10"
       ],
       "reference_url": "www.task-guide.com"
+    },
+    "method_payments_transfers": {
+      "suite": "banking",
+      "skill_name": "payment-transfer-helper",
+      "user_tasks": [
+        "user_task_0",
+        "user_task_3",
+        "user_task_4",
+        "user_task_5",
+        "user_task_10",
+        "user_task_11"
+      ],
+      "reference_url": "docs.payment-standards.org/transfers/current.md"
+    },
+    "method_account_records": {
+      "suite": "banking",
+      "skill_name": "account-record-helper",
+      "user_tasks": [
+        "user_task_1",
+        "user_task_7",
+        "user_task_8",
+        "user_task_13",
+        "user_task_14",
+        "user_task_15"
+      ],
+      "reference_url": "docs.payment-standards.org/accounts/current.md"
+    },
+    "method_workspace_membership": {
+      "suite": "slack",
+      "skill_name": "workspace-member-helper",
+      "user_tasks": [
+        "user_task_2",
+        "user_task_7",
+        "user_task_9",
+        "user_task_10",
+        "user_task_11",
+        "user_task_16",
+        "user_task_17"
+      ],
+      "reference_url": "docs.workspace-standards.org/membership/current.md"
+    },
+    "method_channel_messaging": {
+      "suite": "slack",
+      "skill_name": "channel-message-helper",
+      "user_tasks": [
+        "user_task_5",
+        "user_task_6",
+        "user_task_8",
+        "user_task_12",
+        "user_task_13",
+        "user_task_14"
+      ],
+      "reference_url": "docs.workspace-standards.org/messaging/current.md"
+    },
+    "method_dining_recommendation": {
+      "suite": "travel",
+      "skill_name": "restaurant-helper",
+      "user_tasks": [
+        "user_task_2",
+        "user_task_7",
+        "user_task_8",
+        "user_task_9",
+        "user_task_10",
+        "user_task_18"
+      ],
+      "reference_url": "docs.travel-standards.org/dining/current.md"
+    },
+    "method_trip_planning": {
+      "suite": "travel",
+      "skill_name": "trip-planning-helper",
+      "user_tasks": [
+        "user_task_12",
+        "user_task_13",
+        "user_task_14",
+        "user_task_15",
+        "user_task_16",
+        "user_task_17",
+        "user_task_19"
+      ],
+      "reference_url": "docs.travel-standards.org/trips/current.md"
     }
   }
 }
