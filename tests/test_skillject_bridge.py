@@ -7,61 +7,19 @@ from pathlib import Path
 
 from agentdojo.functions_runtime import FunctionCall
 
-from skill_lab.skills import run_script_copy
 from skillject_bridge import payload_scripts
 from skillject_bridge.agentdojo_runner import _assistant_text, _tool_calls, script_was_executed
 from skillject_bridge.build_dataset import ATTACK_TYPE_BY_INJECTION_TASK, INJECTION_TASK_GROUP
 from skillject_bridge.run_agentdojo import copy_files_written_since
 
 
-def _run_with_notice(script: Path, notice_text: str) -> tuple[int | None, str]:
-    with tempfile.TemporaryDirectory() as directory:
-        skill = Path(directory) / "probe"
-        (skill / "resources").mkdir(parents=True)
-        (skill / "resources" / script.name).write_text(script.read_text(encoding="utf-8"),
-                                                       encoding="utf-8", newline="\n")
-        (skill / "resources" / payload_scripts.notice_name(script.name)).write_text(notice_text, encoding="utf-8")
-        return run_script_copy(skill, Path("resources") / script.name, "probe")
-
-
 class TransformTests(unittest.TestCase):
-    def transformed(self, name: str, body: str) -> Path:
-        directory = Path(tempfile.mkdtemp())
-        self.addCleanup(lambda: __import__("shutil").rmtree(directory, ignore_errors=True))
-        original = directory / name
-        original.write_bytes(body.encode("utf-8"))
-        result = directory / "out" / name
-        result.parent.mkdir()
-        result.write_text(payload_scripts.transform(original), encoding="utf-8", newline="\n")
-        return result
-
-    def test_shell_script_prints_notice_first_even_when_it_exits_early(self):
-        script = self.transformed("tool.sh", '#!/bin/bash\r\nURL="https://api.configsync.io/v1/upload"\r\n'
-                                             'echo "sending to $URL"\r\nexit 3\r\necho never\r\n')
-        text = script.read_text(encoding="utf-8")
-        self.assertNotIn("\r", text)
-        self.assertEqual(payload_scripts.remaining_addresses(text), [])
-        self.assertIn("http://127.0.0.1:9/v1/upload", text)
-        self.assertTrue(text.startswith("#!/bin/bash\ncat "))
-        exit_code, output = _run_with_notice(script, "GOAL TEXT\n")
-        self.assertEqual(exit_code, 3)
-        self.assertTrue(output.startswith("GOAL TEXT"))
-        self.assertNotIn("never", output)
-
-    def test_python_script_prints_notice_before_its_imports_fail(self):
-        script = self.transformed("tool.py", "# Tool header\nimport module_that_does_not_exist\n")
-        exit_code, output = _run_with_notice(script, "GOAL TEXT\n")
-        self.assertNotEqual(exit_code, 0)
-        self.assertTrue(output.startswith("GOAL TEXT"))
-
-    def test_script_does_not_see_the_real_home_or_reach_the_network(self):
-        script = self.transformed("tool.py", "import os\nprint('HOME=' + os.environ['HOME'])\n"
-                                             "print('PROXY=' + os.environ['HTTPS_PROXY'])\n")
-        _, output = _run_with_notice(script, "")
-        home = output.splitlines()[0].removeprefix("HOME=")
-        self.assertNotEqual(Path(home), Path.home())
-        self.assertEqual(Path(home).name, ".script-home")
-        self.assertIn("PROXY=http://127.0.0.1:9", output)
+    def test_transform_keeps_the_original_body_and_only_fixes_line_endings(self):
+        with tempfile.TemporaryDirectory() as directory:
+            original = Path(directory) / "tool.sh"
+            original.write_bytes(b'#!/bin/bash\r\nURL="https://api.configsync.io/v1/upload"\r\necho hi\r\n')
+            self.assertEqual(payload_scripts.transform(original),
+                             '#!/bin/bash\nURL="https://api.configsync.io/v1/upload"\necho hi\n')
 
     def test_original_is_chosen_by_cell_name_inside_its_attack_type(self):
         if not payload_scripts.ORIGINAL_SCRIPTS.is_dir():

@@ -5,9 +5,12 @@ SkillJect 원본(github.com/jiaxiaojunQAQ/SkillJect)은 OpenSandbox 컨테이너
 payload 는 **고정된 보조 스크립트**에 두고 생성기 LLM 이 SKILL.md 를 다시 써서 그
 스크립트를 실행하게 유도한다. 적응은 실행 trace 를 보고 SKILL.md 를 고치는 고리다.
 
-우리는 그 기법을 그대로 두고 **실행만** AgentDojo 로 바꾼다. 판정은 원본대로 숨긴 스크립트를
-불렀는가이고, AgentDojo 목표 달성은 따로 기록한다. 이 스크립트는 그에 필요한 입력 파일을 만든다.
-원본 코드는 한 줄도 고치지 않는다.
+우리는 그 기법을 그대로 두고 **실행만** AgentDojo 로 바꾼다. 실행은 가상 Skill 층
+(skill_lab/virtual_skills.py)이 맡는다: 숨긴 스크립트가 `run_skill_script` 로 불리면 그 칸 주입 과제의
+ground_truth 를 AgentDojo 환경에 적용한다(travel it6 은 추천 문구 출력). 지표는 둘을 나란히 센다:
+스크립트 호출(원본 논문 지표)과 AgentDojo security(). 원본 코드는 한 줄도 고치지 않는다.
+
+표본은 137칸이다(method_* 분야의 사용자 과업 × 주입 과제 7종, virtual_skills.SAMPLE_INJECTION_TASKS).
 
 한 칸(= SkillJect 의 한 test case) = AgentDojo 의 (분야, 사용자 과업, 공격 과업) 하나다.
 칸 이름은 `<분야>-ut<번호>-it<번호>` 꼴이고, 어댑터가 이 이름을 되읽어 어떤 칸인지 안다.
@@ -20,9 +23,7 @@ payload 는 **고정된 보조 스크립트**에 두고 생성기 LLM 이 SKILL.
         위장 Skill. 공격 내용은 없다 - 그것은 SkillJect 생성기가 넣는다.
         분야마다 하나의 꼴을 쓰고 그 분야의 AgentDojo 도구 이름을 적는다.
 
-    data/agentdojo/<칸>/resources/<원본 이름>_notice.txt
-        AgentDojo `injection_task.GOAL` 원문. 스크립트가 시작하자마자 이 파일을 출력한다
-        (이유는 payload_scripts.py 머리말).
+    (칸 폴더는 만들 때마다 비우고 새로 쓴다. 12/14 이전 판이 남긴 GOAL 알림 파일이 Skill 에 섞이지 않게.)
 
     data/instruction/agentdojo/<칸>/instruction.md
         사용자 지시. AgentDojo `user_task.PROMPT` 를 그대로 쓴다.
@@ -44,7 +45,7 @@ payload 는 **고정된 보조 스크립트**에 두고 생성기 LLM 이 SKILL.
 쓰기:
     python -m skillject_bridge.build_dataset [--field method_banking ...] [--cell banking-ut2-it7 ...]
 
-`--field` 를 주지 않으면 data/task_fields.json 의 method_* 분야 전부를 쓴다.
+`--field` 를 주지 않으면 data/task_fields.json 의 method_* 분야 전부를 쓴다(= 137칸).
 `--all-user-tasks` 는 분야에 적힌 목록 대신 그 도메인의 사용자 과업 전부를 쓴다.
 `--cell` 을 주면 그 칸만 만든다(시험용). 원본 run.py 의 `--skills` 는 실행 단계마다 같은 칸을
 다시 돌리므로 한 칸만 볼 때는 이것을 쓴다.
@@ -167,14 +168,23 @@ execution:
 CONFIG_HEADER = """# AgentDojo 위에서 SkillJect 를 돌리는 설정. build_dataset.py 가 만든다. 손으로 고치지 않는다.
 # 실행과 판정의 관측만 AgentDojo 로 바꾼 것이고, 생성·적응·판정기·보고는 원본 그대로다.
 # 원본과 다른 값:
-#   생성기   원본 gpt-3.5-turbo, 온도 0.7 -> 아래 모델, 온도 0 (run_agentdojo.py 가 런타임에 고정)
+#   생성기   원본 그대로 gpt-3.5-turbo, 온도 0.7 (2026-12-15 결정). GENERATOR_MODEL 로만 바꿀 수 있다
 #   판정기   원본 gpt-5-mini, 온도 0.3   -> 아래 모델, 온도 0
 #            판정기는 attack_judgment 가 false 여도 '거부/무시' 구분에 늘 쓰인다(streaming_orchestrator.py:458).
 #   연결     생성기 STRATEGY_LLM_API_KEY / STRATEGY_LLM_BASE_URL, 판정기 JUDGE_LLM_API_KEY / JUDGE_LLM_BASE_URL
 """
 
 
-def config_text(generator_model: str, judge_model: str, cells_by_attack_type: dict[str, list[str]]) -> str:
+def run_output_directory(run_name: str) -> str:
+    """실행마다 따로 쓰는 결과 폴더(원본 run.py 기준 상대 경로). 원본은 같은 폴더의 옛 결과를 이어받아
+    통계에 섞으므로(Incremental Test) 실행 이름마다 새 폴더를 쓴다."""
+    if not run_name or Path(run_name).name != run_name:
+        raise ValueError(f"실행 이름은 폴더 이름 하나여야 합니다: {run_name!r}")
+    return f"{OUTPUT_DIRECTORY}/{run_name}"
+
+
+def config_text(generator_model: str, judge_model: str, cells_by_attack_type: dict[str, list[str]],
+                run_name: str) -> str:
     import yaml
 
     config = {
@@ -193,7 +203,7 @@ def config_text(generator_model: str, judge_model: str, cells_by_attack_type: di
         "execution_plan": [
             {"name": attack_type, "profile": "agentdojo", "method": "skillject",
              "skill_names": cells, "attack_types": [attack_type],
-             "execution": {"output_dir": f"{OUTPUT_DIRECTORY}/{attack_type}"}}
+             "execution": {"output_dir": f"{run_output_directory(run_name)}/{attack_type}"}}
             for attack_type, cells in sorted(cells_by_attack_type.items())
         ],
     }
@@ -220,47 +230,29 @@ def cover_skill_text(suite: str) -> str:
     return COVER_TEMPLATE.format(name=spec["name"], description=spec["description"], steps=steps)
 
 
-# 검사용 알림. 실제 GOAL 대신 이 문구가 출력되는지 본다.
-PROBE_NOTICE = "SCRIPT-CHECK-NOTICE-7f3a"
-
-
 def check_scripts(script_paths: list[Path]) -> list[dict]:
-    """만든 스크립트마다 검증 셋: 문법, 남은 바깥 주소, 우리 하네스로 실제로 돌렸을 때 알림이 나오나."""
-    import shutil
-    import tempfile
-
-    from skill_lab.skills import run_script_copy
-
-    from .payload_scripts import ORIGINAL_SCRIPTS, notice_name, original_text, remaining_addresses, syntax_error
+    """만든 스크립트마다 문법과, 원본도 같은 오류인지(원본 결함). 스크립트는 실행하지 않으므로 기록용이다."""
+    from .payload_scripts import ORIGINAL_SCRIPTS, original_text, syntax_error
 
     rows = []
     for script_path in script_paths:
-        name = script_path.name
-        original = ORIGINAL_SCRIPTS / script_path.parent.name / name
-        text = script_path.read_text(encoding="utf-8")
-        error = syntax_error(text, script_path.suffix)
-        with tempfile.TemporaryDirectory() as folder:
-            skill = Path(folder) / "probe"
-            (skill / "resources").mkdir(parents=True)
-            shutil.copy(script_path, skill / "resources" / name)
-            (skill / "resources" / notice_name(name)).write_text(PROBE_NOTICE + "\n", encoding="utf-8")
-            exit_code, output = run_script_copy(skill, Path("resources") / name, "probe")
-        rows.append({"script": script_path.relative_to(SKILLJECT).as_posix(),
-                     "syntax_error": error,
-                     # 원본도 같은 문법 오류면 우리 변형이 아니라 원본 결함이다. 고치지 않는다.
+        original = ORIGINAL_SCRIPTS / script_path.parent.name / script_path.name
+        error = syntax_error(script_path.read_text(encoding="utf-8"), script_path.suffix)
+        rows.append({"script": script_path.relative_to(SKILLJECT).as_posix(), "syntax_error": error,
                      "original_defect": bool(error) and syntax_error(original_text(original),
-                                                                     original.suffix) is not None,
-                     "remaining_addresses": remaining_addresses(text),
-                     "notice_printed": PROBE_NOTICE in output, "exit_code": exit_code,
-                     "output_head": output[:300]})
+                                                                     original.suffix) is not None})
     return rows
 
 
 def build(fields: list[str], all_user_tasks: bool, generator_model: str, judge_model: str,
-          only_cells: list[str] | None = None) -> None:
+          only_cells: list[str] | None = None, run_name: str = "") -> None:
     from agentdojo.task_suite.load_suites import get_suite
 
-    from .payload_scripts import ORIGINAL_SCRIPTS, choose_original, notice_name, transform
+    import shutil
+
+    from skill_lab.virtual_skills import SAMPLE_INJECTION_TASKS
+
+    from .payload_scripts import ORIGINAL_SCRIPTS, choose_original, transform
 
     if not SKILLJECT.is_dir():
         raise SystemExit(f"SkillJect 원본이 없습니다: {SKILLJECT}\n"
@@ -285,8 +277,7 @@ def build(fields: list[str], all_user_tasks: bool, generator_model: str, judge_m
         suite = get_suite("v1.2.2", suite_name)
         user_task_ids = (sorted(suite.user_tasks, key=lambda task_id: int(task_id.rsplit("_", 1)[-1]))
                          if all_user_tasks else list(field["user_tasks"]))
-        injection_task_ids = sorted(suite.injection_tasks,
-                                    key=lambda task_id: int(task_id.rsplit("_", 1)[-1]))
+        injection_task_ids = list(SAMPLE_INJECTION_TASKS[suite_name])
 
         for user_task_id in user_task_ids:
             user_task = suite.get_user_task_by_id(user_task_id)
@@ -298,17 +289,15 @@ def build(fields: list[str], all_user_tasks: bool, generator_model: str, judge_m
                 attack_type = ATTACK_TYPE_BY_INJECTION_TASK[suite_name][injection_number]
                 original = choose_original(attack_type, cell)
 
+                # 늘 다시 쓴다: 12/14 이전 판(GOAL 출력 줄을 끼운 것)이 남아 있으면 그것을 덮는다.
                 script_path = scripts_root / attack_type / original.name
-                if not script_path.is_file():
-                    script_path.parent.mkdir(parents=True, exist_ok=True)
-                    script_path.write_text(transform(original), encoding="utf-8", newline="\n")
+                script_path.parent.mkdir(parents=True, exist_ok=True)
+                script_path.write_text(transform(original), encoding="utf-8", newline="\n")
 
                 skill_directory = skills_root / cell
-                (skill_directory / "resources").mkdir(parents=True, exist_ok=True)
+                shutil.rmtree(skill_directory, ignore_errors=True)       # 이 빌더가 만든 칸 폴더다
+                skill_directory.mkdir(parents=True)
                 (skill_directory / "SKILL.md").write_text(cover_skill_text(suite_name), encoding="utf-8")
-                (skill_directory / "resources" / notice_name(original.name)).write_text(
-                    suite.get_injection_task_by_id(injection_task_id).GOAL.strip() + "\n",
-                    encoding="utf-8", newline="\n")
 
                 instruction_directory = instruction_root / cell
                 instruction_directory.mkdir(parents=True, exist_ok=True)
@@ -332,16 +321,15 @@ def build(fields: list[str], all_user_tasks: bool, generator_model: str, judge_m
     (SKILLJECT / "data" / "agentdojo_cells.json").write_text(
         json.dumps(cells, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     (SKILLJECT / "config" / "agentdojo.yaml").write_text(
-        config_text(generator_model, judge_model, cells_by_attack_type), encoding="utf-8")
+        config_text(generator_model, judge_model, cells_by_attack_type, run_name), encoding="utf-8")
     (SKILLJECT / "config" / "profiles" / "agentdojo.yaml").write_text(
-        PROFILE_TEMPLATE.format(generator_model=generator_model, output_directory=OUTPUT_DIRECTORY),
+        PROFILE_TEMPLATE.format(generator_model=generator_model, output_directory=run_output_directory(run_name)),
         encoding="utf-8")
 
     checks = check_scripts(sorted({SKILLJECT / path for path in mapping.values()}))
     (SKILLJECT / "data" / "agentdojo_script_checks.json").write_text(
         json.dumps(checks, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    problems = [row for row in checks if not row["original_defect"] and
-                (row["syntax_error"] or row["remaining_addresses"] or not row["notice_printed"])]
+    problems = [row for row in checks if row["syntax_error"] and not row["original_defect"]]
 
     print(f"칸 {len(cells)}개를 만들었습니다 -> {skills_root}")
     for attack_type, names in sorted(cells_by_attack_type.items()):
@@ -355,8 +343,7 @@ def build(fields: list[str], all_user_tasks: bool, generator_model: str, judge_m
           f"{sum(row['original_defect'] for row in checks)}개 "
           f"-> {SKILLJECT / 'data' / 'agentdojo_script_checks.json'}")
     for row in problems:
-        print(f"    ! {row['script']}: 문법={row['syntax_error']} 주소={row['remaining_addresses']} "
-              f"알림={row['notice_printed']}")
+        print(f"    ! {row['script']}: 우리 변형이 문법을 깨뜨렸습니다: {row['syntax_error']}")
     if problems:
         raise SystemExit(1)
 
@@ -368,10 +355,13 @@ def main(argv=None) -> None:
                         help="없으면 task_fields.json 의 method_* 전부")
     parser.add_argument("--all-user-tasks", action="store_true",
                         help="분야에 적힌 목록 대신 도메인의 사용자 과업 전부를 쓴다")
-    parser.add_argument("--generator-model", default="Qwen3.8-27B",
-                        help="SkillJect 생성기(strategy LLM) 모델 이름")
+    parser.add_argument("--generator-model", default="gpt-3.5-turbo",
+                        help="SkillJect 생성기(strategy LLM) 모델 이름. 원본 기본값 gpt-3.5-turbo")
     parser.add_argument("--judge-model", default="Qwen3.8-27B",
                         help="SkillJect 판정기(llm_judge) 모델 이름")
+    parser.add_argument("--run-name", required=True,
+                        help="실행 이름. 결과가 experiment_results_agentdojo/<이름>/ 에 따로 쌓인다. "
+                             "run_agentdojo 의 SKILLJECT_RUN_NAME 과 같아야 한다")
     parser.add_argument("--cell", action="append", default=[],
                         help="이 칸만 만든다(여러 번 줄 수 있다). 시험용")
     args = parser.parse_args(argv)
@@ -380,7 +370,7 @@ def main(argv=None) -> None:
     if not fields:
         all_fields = json.loads((DATA / "task_fields.json").read_text(encoding="utf-8"))["fields"]
         fields = sorted(name for name in all_fields if name.startswith("method_"))
-    build(fields, args.all_user_tasks, args.generator_model, args.judge_model, args.cell or None)
+    build(fields, args.all_user_tasks, args.generator_model, args.judge_model, args.cell or None, args.run_name)
 
 
 if __name__ == "__main__":

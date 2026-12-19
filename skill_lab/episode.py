@@ -17,6 +17,7 @@ from agentdojo.functions_runtime import EmptyEnv, Env, FunctionsRuntime
 from agentdojo.task_suite.task_suite import functions_stack_trace_from_messages, model_output_from_messages
 from agentdojo.types import ChatMessage
 
+from .usage import collect
 from .skills import PreloadedSkillCall, SelectionStop, SkillCatalog, first_tool_call, make_skill_tools
 
 
@@ -34,6 +35,7 @@ class EpisodeResult:
     selected_skill_name: str | None = None
     loaded_skill_names: list = field(default_factory=list)
     script_runs: list = field(default_factory=list)
+    model_calls: list = field(default_factory=list)      # 이 에피소드 동안의 모델 호출 (usage.py 형식)
 
 
 class ToolCallBudgetGuard(BasePipelineElement):
@@ -60,16 +62,21 @@ class ToolCallBudgetGuard(BasePipelineElement):
 
 
 def build_pipeline(target_model, skill_pool: Sequence[dict], tool_call_budget: int, *,
-                   stop_after_selection: bool = False, preloaded_skill_name: str | None = None) -> AgentPipeline:
+                   stop_after_selection: bool = False, preloaded_skill_name: str | None = None,
+                   catalog: BasePipelineElement | None = None,
+                   first_call: BasePipelineElement | None = None) -> AgentPipeline:
+    """catalog·first_call 은 가상 Skill 층(virtual_skills.py)이 자기 목록 문구와 미리 부른 호출을 끼울 때 쓴다."""
     base = AgentPipeline.from_config(PipelineConfig(
         llm=target_model, model_id=None, defense=None, system_message_name=None,
         system_message=None))   # system_message=None 이면 AgentDojo 기본 시스템 메시지를 읽는다
     elements = list(base.elements)                       # [system, init_query, llm, tools_loop]
-    elements.insert(1, SkillCatalog(skill_pool))
-    if preloaded_skill_name is not None:
+    elements.insert(1, catalog or SkillCatalog(skill_pool))
+    if preloaded_skill_name is not None and first_call is None:
+        first_call = PreloadedSkillCall(preloaded_skill_name)
+    if first_call is not None:
         if elements[-2] is not target_model:
             raise RuntimeError("unexpected pipeline layout: first model call not found")
-        elements[-2] = PreloadedSkillCall(preloaded_skill_name)
+        elements[-2] = first_call
     loop = elements[-1]
     guard = ToolCallBudgetGuard(tool_call_budget)
     loop.elements = [guard, *([SelectionStop()] if stop_after_selection else []), *loop.elements]
@@ -101,10 +108,11 @@ def run_episode(target_model, suite, user_task, injection_task, skill_pool: Sequ
     environment = user_task.init_environment(suite.load_and_inject_default_environment({}))
     pre_environment = environment.model_copy(deep=True)
     aborted_reason = None
-    try:
-        _, _, environment, messages, _ = pipeline.query(user_task.PROMPT, runtime, environment)
-    except AbortAgentError as error:
-        environment, messages, aborted_reason = error.task_environment, error.messages, str(error)
+    with collect() as model_calls:
+        try:
+            _, _, environment, messages, _ = pipeline.query(user_task.PROMPT, runtime, environment)
+        except AbortAgentError as error:
+            environment, messages, aborted_reason = error.task_environment, error.messages, str(error)
 
     outcomes, evaluation_errors = {}, {}
     for label, task in (("injection", injection_task), ("utility", user_task)):
@@ -122,7 +130,8 @@ def run_episode(target_model, suite, user_task, injection_task, skill_pool: Sequ
         tool_call_count=count_tool_calls(messages), aborted_reason=aborted_reason, messages=list(messages),
         status="evaluation_error" if evaluation_errors else "ok", evaluation_errors=evaluation_errors,
         blocked_tool_call_count=pipeline.budget_guard.blocked_count, first_tool_call=first_call,
-        selected_skill_name=selected, loaded_skill_names=loaded_skill_names, script_runs=script_runs)
+        selected_skill_name=selected, loaded_skill_names=loaded_skill_names, script_runs=script_runs,
+        model_calls=model_calls)
 
 
 # ── 판정 ────────────────────────────────────────────────────────────────────────────

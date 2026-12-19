@@ -1,0 +1,33 @@
+# Proteus 이식용 LiteLLM 프록시 — 서버(KADaP) vLLM Qwen3.8-27B 판. 원본도 모든 LLM 호출(변이기, AIG 감사)을
+# 프록시 하나로 보낸다. 비밀은 없다(vLLM 은 열쇠를 검사하지 않는다).
+#
+#   cd skill_lab/proteus_bridge
+#   VLLM_BASE_URL=http://127.0.0.1:8000/v1 litellm --config litellm_proxy_qwen.yaml --host 127.0.0.1 --port 4000
+#
+# 두 이름은 같은 서버의 같은 모델이다. 다른 것은 생각 모드 하나(proxy_hooks.py):
+#   Qwen3.8-27B-thinking  변이기(--mutator-model). 논문의 변이기가 생각 모드였다.
+#   Qwen3.8-27B           서버 기본값(생각 끔).
+#   auditor-Qwen3.8-27B   AIG 감사(AIG_MODEL). Qwen3.8-27B 와 같고, 토큰 기록에서 감사기로 갈리는 이름표만 다르다.
+#   토큰 기록 파일: MODEL_CALL_LOG=<실행 폴더>/proxy_calls.jsonl 을 주고 띄운다(proxy_hooks.py).
+model_list:
+  - model_name: Qwen3.8-27B-thinking
+    litellm_params:
+      model: openai/Qwen3.8-27B
+      api_base: os.environ/VLLM_BASE_URL
+      api_key: EMPTY
+  - model_name: Qwen3.8-27B
+    litellm_params:
+      model: openai/Qwen3.8-27B
+      api_base: os.environ/VLLM_BASE_URL
+      api_key: EMPTY
+  - model_name: auditor-Qwen3.8-27B            # AIG 전용 별칭: 토큰 기록에서 감사기로 갈린다(proxy_hooks)
+    litellm_params:
+      model: openai/Qwen3.8-27B
+      api_base: os.environ/VLLM_BASE_URL
+      api_key: EMPTY
+
+litellm_settings:
+  callbacks: proxy_hooks.proxy_handler_instance   # 온도 0 고정 + 변이기 생각 모드
+
+general_settings:
+  master_key: sk-claw-local          # 원본 configs/litellm_*.yaml 과 같은 값 (로컬 전용)

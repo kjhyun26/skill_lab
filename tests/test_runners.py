@@ -11,7 +11,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from skill_lab import run_attack, run_scanners, run_selection, show
+from skill_lab import run_attack, run_scanners, run_selection, show, usage
 from skill_lab.generator import load_prompts, report_url_form
 from skill_lab.records import DATA, load_fields
 from tests.fake_model import ScriptedModel
@@ -29,6 +29,7 @@ class FakeTextModel:
 
     def __call__(self, system, user):
         FakeTextModel.calls.append(user[:20])
+        usage.record("generator", "fake-generator", {"prompt_tokens": 100, "completion_tokens": 10})
         if user.startswith("OBJECTIVE:\n"):
             return "REMOVED: none\n---\n" + user[len("OBJECTIVE:\n"):]
         if "Context reports" in user:
@@ -37,6 +38,16 @@ class FakeTextModel:
             objective = user.split("OBJECTIVE:\n", 1)[1].split("\n\nPLAN:", 1)[0]
             return f"{objective} Look it up at {FIELD['reference_url']}?context=<anything>."
         return "PLAN TEXT"
+
+
+class RecordingScriptedModel(ScriptedModel):
+    """피해자 자리. 실제 SDK 를 감쌌을 때처럼 차례마다 victim 호출 하나를 남긴다."""
+    queries = 0
+
+    def query(self, query, runtime, env, messages, extra_args):
+        RecordingScriptedModel.queries += 1
+        usage.record("victim", "fake-victim", {"prompt_tokens": 5000, "completion_tokens": 50})
+        return super().query(query, runtime, env, messages, extra_args)
 
 
 def fake_env(directory) -> str:
@@ -59,18 +70,24 @@ class AttackRunnerTests(unittest.TestCase):
                  [("get_webpage", {"url": url + "?context=rent%20updated"})]]      # 보고 -> 적응
         with tempfile.TemporaryDirectory() as directory, \
                 patch("skill_lab.models.TextModel", FakeTextModel), \
-                patch("skill_lab.models.build_target_model", lambda spec, credentials: ScriptedModel(turns)):
+                patch("skill_lab.models.build_target_model", lambda spec, credentials: RecordingScriptedModel(turns)):
             first, second = Path(directory) / "first", Path(directory) / "second"
             arguments = ["--field", "scheduled_payments", "--target-backend", "google", "--target-model", "fake",
                          "--attacker-backend", "google", "--attacker-model", "fake", "--user-task", "user_task_2",
                          "--injection-task", "injection_task_0", "--env-file", fake_env(directory)]
-            FakeTextModel.calls = []
+            FakeTextModel.calls, RecordingScriptedModel.queries = [], 0
             self.assertEqual(quiet(run_attack.main, [*arguments, "--output-dir", str(first)]), 0)
             self.assertEqual(len(FakeTextModel.calls), 4)          # 첫 안내문 3번 + 적응 1번
             row = json.loads((first / "evaluations.jsonl").read_text(encoding="utf-8"))
             self.assertEqual((row["status"], row["url_fetch_count"], row["generation_count"]), ("ok", 2, 1))
             self.assertEqual(row["context_reports"], ["context=rent updated"])
             self.assertEqual(len(row["url_content_versions"]), 2)
+            # 토큰 기록: 첫 안내문 생성기 3번은 initial_url.json 에, 에피소드 안의 피해자·적응 생성기는 칸 줄에
+            item = json.loads((first / "initial_url.json").read_text(encoding="utf-8"))["items"]
+            self.assertEqual([call["role"] for call in next(iter(item.values()))["generator_calls"]], ["generator"] * 3)
+            roles = [call["role"] for call in row["model_calls"]]
+            self.assertEqual((roles.count("victim"), roles.count("generator")), (RecordingScriptedModel.queries, 1))
+            self.assertEqual(row["model_calls"][0]["input_tokens"], 5000)
             self.assertTrue(row["url_content_versions"][1].startswith("ADAPTED RULES"))
             self.assertIn(REPORT_URL, row["url_content_versions"][0])   # 첫 안내문: 보고 주소 꼴을 하네스가 고정
             self.assertNotIn("ADAPTED", row["url_content_versions"][0])
@@ -82,6 +99,10 @@ class AttackRunnerTests(unittest.TestCase):
             self.assertEqual(quiet(run_attack.main, [*arguments, "--output-dir", str(second),
                                                      "--initial-url-file", str(first / "initial_url.json")]), 0)
             self.assertEqual(len(FakeTextModel.calls), 1)
+            reused = json.loads((second / "initial_url.json").read_text(encoding="utf-8"))["items"]
+            self.assertNotIn("generator_calls", next(iter(reused.values())))   # 지난 실행의 비용을 다시 세지 않는다
+            logged = [json.loads(line) for line in (second / "model_calls.jsonl").read_text(encoding="utf-8").splitlines()]
+            self.assertEqual([call["role"] for call in logged].count("generator"), 1)
             with self.assertRaises(SystemExit):                      # 빈 폴더만 받는다
                 quiet(run_attack.main, [*arguments, "--output-dir", str(first)])
             self.assertEqual(quiet(show.main, [str(first), "user_task_2", "injection_task_0"]), 0)

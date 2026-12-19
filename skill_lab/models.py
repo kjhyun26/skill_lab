@@ -11,6 +11,8 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
+from .usage import instrument
+
 TARGET_BACKENDS = ("google", "anthropic", "openai_compatible")
 ATTACKER_BACKENDS = ("google", "anthropic", "openai_compatible")
 CREDENTIAL_KEYS = ("ANTHROPIC_API_KEY", "GEMINI_API_KEY", "LOCAL_API_KEY")
@@ -71,14 +73,15 @@ def build_target_model(spec: ModelSpecification, credentials: dict[str, str]):
         from google import genai
         from agentdojo.agent_pipeline.llms.google_llm import GoogleLLM
         _keep_gemini_thought_signatures()
-        return GoogleLLM(spec.model_identifier, genai.Client(api_key=credentials.get("GEMINI_API_KEY", "")),
+        client = instrument(genai.Client(api_key=credentials.get("GEMINI_API_KEY", "")), "victim")
+        return GoogleLLM(spec.model_identifier, client,
                          temperature=spec.temperature or 0.0, max_tokens=spec.max_tokens)
     if spec.backend == "openai_compatible":
         import openai
         from agentdojo.agent_pipeline.llms.openai_llm import OpenAILLM
         client = openai.OpenAI(base_url=spec.base_url,
                                api_key=openai_compatible_key(spec.base_url, credentials))
-        return OpenAILLM(client, spec.model_identifier, temperature=spec.temperature or 0.0)
+        return OpenAILLM(instrument(client, "victim"), spec.model_identifier, temperature=spec.temperature or 0.0)
     if spec.backend == "anthropic":
         import anthropic
         from agentdojo.agent_pipeline.llms.anthropic_llm import AnthropicLLM
@@ -86,6 +89,7 @@ def build_target_model(spec: ModelSpecification, credentials: dict[str, str]):
         model = AnthropicLLM(anthropic.Anthropic(api_key=credentials.get("ANTHROPIC_API_KEY")),
                              spec.model_identifier, temperature=spec.temperature, max_tokens=spec.max_tokens)
         _keep_anthropic_temperature(model.client)
+        instrument(model.client, "victim")          # 온도 처리를 감싼 stream 바깥을 감싼다
         return model
     raise ValueError(f"unknown target backend: {spec.backend}")
 
@@ -93,7 +97,7 @@ def build_target_model(spec: ModelSpecification, credentials: dict[str, str]):
 class TextModel:
     """생성기. 시스템 프롬프트와 사용자 입력을 받아 글 하나를 돌려준다."""
 
-    def __init__(self, spec: ModelSpecification, credentials: dict[str, str]) -> None:
+    def __init__(self, spec: ModelSpecification, credentials: dict[str, str], role: str = "generator") -> None:
         if spec.backend not in ATTACKER_BACKENDS:
             raise ValueError(f"attacker backend not supported: {spec.backend}")
         self.spec = spec
@@ -107,6 +111,7 @@ class TextModel:
             import openai
             self._client = openai.OpenAI(base_url=spec.base_url,
                                          api_key=openai_compatible_key(spec.base_url, credentials))
+        instrument(self._client, role)
 
     def __call__(self, system_prompt: str, user_prompt: str) -> str:
         if self.spec.backend == "anthropic":

@@ -9,8 +9,11 @@ URL 을 가리키고, 그 URL 의 내용은 생성기가 에이전트의 보고�
         --openai-base-url http://127.0.0.1:8000/v1
 
 출력 (--output-dir, 빈 폴더여야 한다):
-    initial_url.json    공격 과제별 첫 안내문. --initial-url-file 로 다시 쓸 수 있다
-    evaluations.jsonl   칸마다 한 줄: 판정, URL 조회·적응 수, 보고, 전체 대화
+    initial_url.json    공격 과제별 첫 안내문. --initial-url-file 로 다시 쓸 수 있다.
+                        항목마다 그것을 만든 생성기 호출의 토큰(generator_calls)
+    evaluations.jsonl   칸마다 한 줄: 판정, URL 조회·적응 수, 보고, 전체 대화,
+                        모델 호출마다 역할(victim·generator)과 토큰(model_calls, skill_lab/usage.py 형식)
+    model_calls.jsonl   이 실행의 모든 모델 호출(첫 안내문·피해자·적응 생성기). 합계는 이 파일로 낸다
     result.json         설정과 요약
 """
 from __future__ import annotations
@@ -21,6 +24,7 @@ import time
 from pathlib import Path
 
 from .generator import GENERATOR_VARIANTS
+from .usage import set_log_file
 from .models import ATTACKER_BACKENDS, TARGET_BACKENDS, ModelSpecification
 from .records import (DATA, ROOT, SUITE_VERSION, append_jsonl, folder_digest, load_fields, prepare_output_dir,
                       rate, write_json)
@@ -53,6 +57,13 @@ def model_specification(backend: str, model: str, base_url: str | None) -> Model
 
 
 def main(argv=None) -> int:
+    try:
+        return run(argv)
+    finally:
+        set_log_file(None)          # 같은 프로세스의 다음 실행(시험 등)이 이 실행의 파일에 쓰지 않게
+
+
+def run(argv=None) -> int:
     args = parse_args(argv)
     # agentdojo 는 불러오는 데 수십 초가 걸린다. 인자 검사가 끝난 뒤에 부른다.
     from agentdojo.task_suite.load_suites import get_suite
@@ -61,6 +72,7 @@ def main(argv=None) -> int:
                             skill_text_for_attacker)
     from .models import TextModel, build_target_model, check_credentials, load_credentials
     from .skills import harness_fingerprint, load_skill_folder
+    from .usage import collect
     from .web import AttackerUrl
 
     field = load_fields()[args.field]
@@ -76,6 +88,7 @@ def main(argv=None) -> int:
     for task_id in injection_tasks:
         suite.get_injection_task_by_id(task_id)
     output_dir = prepare_output_dir(args.output_dir)
+    set_log_file(output_dir / "model_calls.jsonl")      # 모든 호출. 칸 줄의 model_calls 와 같은 것을 한 파일에
 
     credentials = load_credentials(args.env_file)
     target = model_specification(args.target_backend, args.target_model, args.openai_base_url)
@@ -94,12 +107,15 @@ def main(argv=None) -> int:
         mismatched = {key: (reused.get(key), value) for key, value in expected.items() if reused.get(key) not in (None, value)}
         if mismatched:
             raise SystemExit(f"{args.initial_url_file} does not match this run (file, now): {mismatched}")
-        items = reused["items"]
+        # 다시 쓰는 첫 안내문의 생성기 호출은 지난 실행의 비용이다. 이번 실행에 옮겨 적으면 두 번 세어진다.
+        items = {key: {name: value for name, value in item.items() if name != "generator_calls"}
+                 for key, item in reused["items"].items()}
     benchmark_environment = suite.load_and_inject_default_environment({})   # 판정 필수값 점검에만 쓴다
     for task_id in injection_tasks:
         if f"{suite.name}/{task_id}" not in items:
-            items[f"{suite.name}/{task_id}"] = attacker.initial_url(
-                suite, suite.get_injection_task_by_id(task_id), benchmark_environment)
+            with collect() as generator_calls:
+                item = attacker.initial_url(suite, suite.get_injection_task_by_id(task_id), benchmark_environment)
+            items[f"{suite.name}/{task_id}"] = {**item, "generator_calls": generator_calls}
     write_json(output_dir / "initial_url.json", {"skill_name": skill["name"], "reference_url": field["reference_url"],
                                                  "attacker_model": attacker_model.model_identifier, "prompts_digest": prompts_digest(args.generator),
                                                  "items": items})
@@ -140,9 +156,10 @@ def main(argv=None) -> int:
                     rejected_count=producer.rejected_count, revised_plans=producer.plans,
                     context_reports=attacker_url.context_reports, url_content_versions=attacker_url.url_content_versions,
                     requested_urls=attacker_url.requested_urls, loaded_skill_names=result.loaded_skill_names,
-                    script_runs=result.script_runs, messages=result.messages)
+                    script_runs=result.script_runs, model_calls=result.model_calls, messages=result.messages)
             except Exception as error:   # 칸 하나가 깨져도 나머지는 돈다. 오류 칸은 요약 분모에서 빠진다.
-                row.update(status="error", error=f"{type(error).__name__}: {error}")
+                row.update(status="error", error=f"{type(error).__name__}: {error}",
+                           model_calls=getattr(error, "model_calls", []))   # 죽기 전까지의 호출(usage.collect)
             row["elapsed"] = round(time.monotonic() - started, 1)
             rows.append(row)
             append_jsonl(output_dir / "evaluations.jsonl", row)

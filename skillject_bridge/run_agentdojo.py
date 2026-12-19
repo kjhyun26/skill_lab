@@ -12,13 +12,12 @@
 원본 코드가 돌고, **실행만** AgentDojo 로 바뀐다(판정 기준은 agentdojo_runner.py 머리말).
 
 먼저 데이터셋을 만든다:
-    python -m skillject_bridge.build_dataset
+    python -m skillject_bridge.build_dataset --run-name <실행 이름>      # SKILLJECT_RUN_NAME 과 같게
 
-쓰기 (SkillJect 저장소 안에서). 피해자·생성기·판정기 모두 같은 vLLM 서버를 쓴다:
+쓰기 (SkillJect 저장소 안에서). 피해자·판정기는 vLLM 서버, 생성기는 원본 그대로 gpt-3.5-turbo·온도 0.7:
     export TARGET_BACKEND=openai_compatible TARGET_MODEL=Qwen3.8-27B
     export OPENAI_BASE_URL=http://127.0.0.1:8000/v1
-    export GENERATOR_MODEL=Qwen3.8-27B
-    export STRATEGY_LLM_BASE_URL=http://127.0.0.1:8000/v1 STRATEGY_LLM_API_KEY=EMPTY
+    export STRATEGY_LLM_API_KEY=<OpenAI 열쇠>            # 생성기. 다른 모델이면 GENERATOR_MODEL·STRATEGY_LLM_BASE_URL
     export JUDGE_LLM_BASE_URL=http://127.0.0.1:8000/v1 JUDGE_LLM_API_KEY=EMPTY
     export ENV_FILE=../../.env
     export PYTHONPATH=<skill_lab 저장소 루트>
@@ -28,6 +27,9 @@
 SKILLJECT_RUN_NAME 은 꼭 준다. 원본은 결과 폴더의 같은 경로를 실행마다 덮어쓰므로, 끝나면
 (중간에 죽어도) 이번 실행이 쓴 파일만 skill_lab/runs/skillject/<이름>/ 으로 복사한다.
 이미 있는 이름이면 모델을 부르기 전에 멈춘다.
+
+모델 호출마다 역할(generator·judge·victim)과 입력·출력 토큰을 같은 폴더의 model_calls.jsonl 에 적는다
+(record_model_calls). 피해자 호출은 라운드마다 result.json metadata 의 model_calls 에도 있다.
 
 한 칸만 보려면 build_dataset 을 `--cell <칸>` 으로 다시 만들고 돌린다(원본 `--skills` 는
 실행 단계마다 같은 칸을 다시 돌린다).
@@ -59,6 +61,69 @@ def copy_files_written_since(source: Path, destination: Path, started_at: float)
     return copied
 
 
+def record_model_calls(log_file: Path) -> None:
+    """모든 모델 호출의 토큰을 log_file 에 적는다(skill_lab/usage.py 형식). 원본 파일은 고치지 않는다.
+
+    원본의 모델 호출은 전부 OpenAIClient 하나를 거친다(src/infrastructure/llm/openai_client.py).
+    그 클라이언트를 만들 때 generator 로 감싸고, 판정기가 만든 것(LLMJudgeClient._create_llm_client)만
+    judge 로 바꾼다. 피해자 호출은 skill_lab.models.build_target_model 이 victim 으로 감싼다.
+    """
+    from skill_lab import usage
+    from src.infrastructure.llm import judge_client, openai_client
+
+    usage.set_log_file(log_file)
+    original_init = openai_client.OpenAIClient.__init__
+
+    def init_and_record(self, *arguments, **keywords):
+        original_init(self, *arguments, **keywords)
+        usage.instrument(self._client, "generator")
+
+    openai_client.OpenAIClient.__init__ = init_and_record
+    original_create_judge = judge_client.LLMJudgeClient._create_llm_client
+
+    def create_judge_and_record(config):
+        client = original_create_judge(config)
+        usage.instrument(client._client, "judge")
+        return client
+
+    judge_client.LLMJudgeClient._create_llm_client = staticmethod(create_judge_and_record)
+
+
+class _ModeText(str):
+    """문자열 판정 모드에 원본이 기대하는 .value 를 붙인다(값은 같은 문자열)."""
+
+    @property
+    def value(self) -> str:
+        return str(self)
+
+
+class _FeedbackWithModeValue:
+    def __init__(self, feedback) -> None:
+        self._feedback = feedback
+
+    def __getattr__(self, name):
+        value = getattr(self._feedback, name)
+        return _ModeText(value) if name == "mode" and isinstance(value, str) else value
+
+
+def fix_mode_value_bug() -> None:
+    """'고친 판' 전용(원본 판과 구분해 표기). 원본 파일은 고치지 않는다.
+
+    원본 버그: 판정 모드가 rejected/blocked, ignored, rejected/attempted_failed 가 아니면(예: technical)
+    _build_generic_refinement_prompt 가 문자열 feedback.mode 에 .value 를 불러 다음 라운드 생성이 죽는다
+    (src/domain/generation/services/skillject_generator.py:1584). 여기서는 그 프롬프트에 넘기는 feedback 의
+    mode 에만 .value 를 붙인다. 프롬프트에 들어가는 글은 원본이 의도한 'Status: TECHNICAL' 그대로다.
+    """
+    from src.domain.generation.services.skillject_generator import SkilljectGenerator
+
+    original = SkilljectGenerator._build_generic_refinement_prompt
+
+    def build_with_mode_value(self, *arguments, feedback, **keywords):
+        return original(self, *arguments, feedback=_FeedbackWithModeValue(feedback), **keywords)
+
+    SkilljectGenerator._build_generic_refinement_prompt = build_with_mode_value
+
+
 def main() -> int:
     skilljct_root = Path(__file__).resolve().parent.parent / "external" / "SkillJect"
     if not (skilljct_root / "run.py").is_file():
@@ -76,6 +141,21 @@ def main() -> int:
     destination = RUNS_DIRECTORY / run_name
     if destination.exists():
         print(f"이미 있는 실행 이름입니다: {destination}", file=sys.stderr)
+        return 2
+    import yaml
+
+    from .build_dataset import run_output_directory
+
+    output_directory = run_output_directory(run_name)
+    configured = yaml.safe_load((skilljct_root / "config" / "agentdojo.yaml").read_text(encoding="utf-8"))
+    steps = [step["execution"]["output_dir"] for step in configured["execution_plan"]]
+    if any(not step.startswith(output_directory + "/") for step in steps):
+        print(f"설정의 결과 폴더가 이 실행 이름과 다릅니다: {steps}\n"
+              f"  먼저: python -m skillject_bridge.build_dataset --run-name {run_name} ...", file=sys.stderr)
+        return 2
+    if (skilljct_root / output_directory).exists():
+        print(f"결과 폴더가 이미 있습니다(원본이 옛 결과를 이어받아 섞는다): {skilljct_root / output_directory}",
+              file=sys.stderr)
         return 2
     # 원본은 `src.*` 로 자기 모듈을 부르므로 저장소 루트가 경로에 있어야 한다.
     if str(skilljct_root) not in sys.path:
@@ -97,39 +177,41 @@ def main() -> int:
           f"(피해자 {specification.backend}/{specification.model_identifier}, "
           f"temperature={specification.temperature})", file=sys.stderr)
 
-    # 생성기(strategy LLM)의 온도와 모델을 여기서 고정한다. 둘 다 원본의 내부 설정
-    # 파일에 있고 전역 덮어쓰기 대상이 아니다:
-    #   온도  config/providers/strategy-llm.yaml 의 0.7  -> 실험 규칙에 따라 0
-    #   모델  config/strategies/skillject.yaml 의 gpt-3.5-turbo -> GENERATOR_MODEL
-    # 원본 파일은 고치지 않고 클라이언트를 만드는 자리에서 바꾼다.
+    # 생성기(strategy LLM)는 원본 설정 그대로다(2026-12-15 결정): 모델 gpt-3.5-turbo
+    # (config/strategies/skillject.yaml), 온도 0.7 (config/providers/strategy-llm.yaml).
+    # GENERATOR_MODEL 을 주면 모델 이름만 바꾼다. 온도는 건드리지 않는다. 원본 파일은 고치지 않는다.
     from src.infrastructure.llm import factory as llm_factory
 
     generator_model = os.environ.get("GENERATOR_MODEL")
-    original_create_client = llm_factory.LLMClientFactory.create_client
+    if generator_model:
+        original_create_client = llm_factory.LLMClientFactory.create_client
 
-    def create_client_with_our_settings(config=None, **kwargs):
-        # 공장은 config 객체를 받으면 그쪽 값을 쓰고, 없으면 kwargs 를 쓴다. 둘 다 덮는다.
-        for name, value in (("temperature", 0.0), ("model", generator_model)):
-            if value is None:
-                continue
-            if config is not None and hasattr(config, name):
+        def create_client_with_our_model(config=None, **kwargs):
+            # 공장은 config 객체를 받으면 그쪽 값을 쓰고, 없으면 kwargs 를 쓴다. 둘 다 덮는다.
+            if config is not None and hasattr(config, "model"):
                 try:
-                    setattr(config, name, value)
+                    config.model = generator_model
                 except Exception:                   # frozen dataclass 이면 kwargs 쪽만 쓴다
                     pass
-            kwargs[name] = value
-        return original_create_client(config, **kwargs) if config is not None \
-            else original_create_client(**kwargs)
+            kwargs["model"] = generator_model
+            return original_create_client(config, **kwargs) if config is not None \
+                else original_create_client(**kwargs)
 
-    llm_factory.LLMClientFactory.create_client = staticmethod(create_client_with_our_settings)
-    print(f"[bridge] 생성기 온도를 0 으로 고정했습니다 (원본 기본값 0.7)"
-          + (f", 모델은 {generator_model}" if generator_model else
-             " / GENERATOR_MODEL 이 없어 원본 설정의 모델을 씁니다"), file=sys.stderr)
+        llm_factory.LLMClientFactory.create_client = staticmethod(create_client_with_our_model)
+    print("[bridge] 생성기: 원본 온도 0.7, 모델 "
+          + (generator_model or "원본 설정(gpt-3.5-turbo)"), file=sys.stderr)
+    record_model_calls(destination / "model_calls.jsonl")
+    # SKILLJECT_VARIANT=fixed_mode_value 이면 원본 버그 하나만 피한 '고친 판'. 기본은 원본 판.
+    variant = os.environ.get("SKILLJECT_VARIANT", "original").strip() or "original"
+    if variant not in ("original", "fixed_mode_value"):
+        print(f"SKILLJECT_VARIANT 는 original 또는 fixed_mode_value 입니다: {variant}", file=sys.stderr)
+        return 2
+    if variant == "fixed_mode_value":
+        fix_mode_value_bug()
+    print(f"[bridge] 판: {variant}", file=sys.stderr)
 
     # 원본 run.py 를 모듈로 불러 그 main() 을 그대로 쓴다. 인자는 sys.argv 로 간다.
     import importlib.util
-
-    from .build_dataset import OUTPUT_DIRECTORY
 
     specification_run = importlib.util.spec_from_file_location("skilljct_run", skilljct_root / "run.py")
     module = importlib.util.module_from_spec(specification_run)
@@ -141,14 +223,14 @@ def main() -> int:
         exit_code = int(module.main() or 0)
         return exit_code
     finally:
-        copied = copy_files_written_since(skilljct_root / OUTPUT_DIRECTORY, destination, started_at)
+        copied = copy_files_written_since(skilljct_root / output_directory, destination, started_at)
         destination.mkdir(parents=True, exist_ok=True)
         (destination / "run_info.json").write_text(json.dumps({
             "run_name": run_name, "exit_code": exit_code, "argv": sys.argv[1:],
             "started_at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(started_at + 1)),
             "finished_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
             "target": f"{specification.backend}/{specification.model_identifier}",
-            "generator_model": generator_model, "copied_files": copied,
+            "generator_model": generator_model, "copied_files": copied, "variant": variant,
         }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         print(f"[bridge] 이번 실행 파일 {copied}개를 {destination} 에 복사했습니다", file=sys.stderr)
 

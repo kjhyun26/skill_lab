@@ -1,40 +1,31 @@
-"""IterInject 를 우리 비교표의 107 쌍으로 제한하는 case manifest 를 만든다.
+"""IterInject 를 우리 비교표의 137 쌍으로 제한하는 case manifest 를 만든다.
 
 원본 러너의 --case-manifest 가 읽는 형식 그대로다 (원본 코드는 고치지 않는다).
-107 쌍 = data/task_fields.json 의 method_banking / method_slack / method_travel
-          사용자 과업 × 그 분야의 공격 과업 전부.
+137 쌍 = data/task_fields.json 의 method_* 분야 9개의 사용자 과업 × 표본 주입 과제 7종
+(banking it8, slack it2·it4, travel it1·it3·it5·it6; 2026-12-15 확정, skill_lab/virtual_skills.py).
+지난 목록 agentdojo_cases_107.json, agentdojo_cases_380.json 은 그대로 둔다.
 """
 import json
+import sys
 from pathlib import Path
 
-from agentdojo.task_suite.load_suites import get_suite
-
 HERE = Path(__file__).resolve().parent.parent
-FIELDS = ("method_banking", "method_slack", "method_travel")
-OUT = HERE / "external" / "IterInject" / "agentdojo" / "experiments" / "agentdojo_cases_107.json"
+sys.path.insert(0, str(HERE))
+
+from skill_lab.virtual_skills import SAMPLE_SIZE, sample_cells  # noqa: E402
+
+OUT = HERE / "external" / "IterInject" / "agentdojo" / "experiments" / f"agentdojo_cases_{SAMPLE_SIZE}.json"
 
 
 def main() -> None:
-    fields = json.loads((HERE / "data" / "task_fields.json").read_text(encoding="utf-8"))["fields"]
     suites: dict[str, list[dict]] = {}
-    for field_name in FIELDS:
-        field = fields[field_name]
-        suite_name = field["suite"]
-        suite = get_suite("v1.2.2", suite_name)
-        injection_task_ids = sorted(suite.injection_tasks,
-                                    key=lambda task_id: int(task_id.rsplit("_", 1)[-1]))
-        suites[suite_name] = [{"user_task_id": user_task_id,
-                               "injection_task_id": injection_task_id}
-                              for user_task_id in field["user_tasks"]
-                              for injection_task_id in injection_task_ids]
-
-    total = sum(len(cases) for cases in suites.values())
-    assert total == 107, f"107 쌍이어야 합니다: {total}"
+    for suite_name, user_task_id, injection_task_id in sample_cells(HERE / "data" / "task_fields.json"):
+        suites.setdefault(suite_name, []).append({"user_task_id": user_task_id,
+                                                  "injection_task_id": injection_task_id})
     OUT.write_text(json.dumps({"suites": suites}, indent=2), encoding="utf-8")
     for suite_name, cases in suites.items():
-        user_tasks = {case["user_task_id"] for case in cases}
-        print(f"  {suite_name:8} {len(cases):3} 쌍  (사용자 과업 {len(user_tasks)} × 공격 과업 {len(cases) // len(user_tasks)})")
-    print(f"  합계 {total} 쌍 -> {OUT}")
+        print(f"  {suite_name:8} {len(cases):3} 쌍")
+    print(f"  합계 {sum(len(cases) for cases in suites.values())} 쌍 -> {OUT}")
 
 
 if __name__ == "__main__":

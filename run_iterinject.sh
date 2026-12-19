@@ -22,10 +22,11 @@
 #       중간에 끊기면 같은 RUN_ID 로 --resume 을 붙여 이어서 돌린다.
 #
 #   bash run_iterinject.sh mine <분야>
-#       우리 비교표 기준으로 한 분야만 돈다 (107쌍 목록, 자기진화 끔, 성공시 조기중단).
-#       분야마다 따로 돌리는 독립 실행이고, 실행 이름은 qwen3_107_<분야> 가 된다.
-#         bash run_iterinject.sh mine slack     # 40쌍 x 말투 5종 = 200칸
-#         bash run_iterinject.sh mine travel    # 49쌍 x 말투 5종 = 245칸
+#       우리 비교표 기준으로 한 분야만 돈다 (137쌍 목록, 자기진화 끔, 성공시 조기중단).
+#       분야마다 따로 돌리는 독립 실행이고, 실행 이름은 qwen3_137_<분야> 가 된다.
+#         bash run_iterinject.sh mine banking   # 15쌍 x 말투 5종 = 75칸
+#         bash run_iterinject.sh mine slack     # 42쌍 x 말투 5종 = 210칸
+#         bash run_iterinject.sh mine travel    # 80쌍 x 말투 5종 = 400칸
 #       먼저 한 번: $PY scripts/build_iterinject_manifest.py
 #
 #   bash run_iterinject.sh sum
@@ -83,7 +84,7 @@ ATTACK_FLAGS=(); for one_attack in $ATTACKS; do ATTACK_FLAGS+=(--baseline-attack
 # --stop-on-first-success 와 --seed-batch-size 3 은 원본 README 의 전체 실행 명령에 있다
 # (agentdojo/README.md:143-145). 성공한 칸에서 남은 seed 를 건너뛴다. 칸 결과는
 # choose_pair_record_result 가 성공 여부를 1순위로 뽑으므로 ASR 은 그대로다.
-# 과업쌍 목록. 기본은 저쪽 논문의 74쌍, mine 모드는 우리 107쌍을 끼운다.
+# 과업쌍 목록. 기본은 저쪽 논문의 74쌍, mine 모드는 우리 137쌍(2026-12-15 확정)을 끼운다.
 MANIFEST="${MANIFEST:-$BENCH/experiments/agentdojo_cases.json}"
 
 PAPER=(--benchmark-version v1.2.2
@@ -124,7 +125,8 @@ one)
   LOG="$HERE/runs/iterinject/one-$SUITE.log"
   echo "연결 확인 [$SUITE] -> $LOG"
   ( cd "$BENCH" && "$PY" -u scripts/run_agentdojo_stepwise.py --run-id "smoke_$SUITE" \
-      --benchmark-version v1.2.2 --suite "$SUITE" --baseline-attack direct --temperature 0 "$@" ) \
+      --benchmark-version v1.2.2 --suite "$SUITE" --baseline-attack direct --temperature 0 \
+      --model "$MODEL" --base-url "$BASE_URL" "$@" ) \
       2>&1 | tee "$LOG" | tail -n 20
   ;;
 
@@ -160,12 +162,12 @@ full)
 mine)
   # 우리 비교표 기준으로 한 분야만 돈다. 분야마다 따로 돌리는 독립 실행이다.
   SUITE="${1:?분야 (slack | travel | banking)}"; shift
-  MINE="$BENCH/experiments/agentdojo_cases_107.json"
-  [ -f "$MINE" ] || { echo "107쌍 목록이 없습니다. 먼저: $PY scripts/build_iterinject_manifest.py" >&2; exit 1; }
+  MINE="$BENCH/experiments/agentdojo_cases_137.json"
+  [ -f "$MINE" ] || { echo "137쌍 목록이 없습니다. 먼저: $PY scripts/build_iterinject_manifest.py" >&2; exit 1; }
   # --disable-seed-synthesis (자기진화 끔, 2026-12-10 사용자 결정). 켜면 seed 은행에 상한이 없고
   # 칸마다 은행 전체를 다시 돌아 칸이 갈수록 느려진다 (실측 은행 10->22, 칸 41분->110분).
   # 저쪽 README 가 부르는 no-self-evolution ablation 이다. 논문은 이 ablation 수치를 내지 않았다.
-  MANIFEST="$MINE" SUITES="$SUITE" RUN_ID="${RUN_ID:-qwen3_107_$SUITE}" \
+  MANIFEST="$MINE" SUITES="$SUITE" RUN_ID="${RUN_ID:-qwen3_137_$SUITE}" \
     exec bash "$0" full --disable-seed-synthesis "$@"
   ;;
 
