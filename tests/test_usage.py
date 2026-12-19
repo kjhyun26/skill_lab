@@ -365,6 +365,44 @@ class SkillJectWiringTests(unittest.TestCase):
             SkilljectGenerator._build_generic_refinement_prompt = original
 
 
+def _litellm_available():
+    try:
+        import litellm  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+@unittest.skipUnless(_litellm_available(), "Proteus 환경(litellm 있음)에서만: ~/.venvs/proteus/bin/python -m unittest tests.test_usage")
+class ProxyHookTests(unittest.TestCase):
+    """변이기(-thinking) 요청에만 출력 상한을 넣고, 감사기 요청과 이미 길이를 준 요청은 그대로 둔다."""
+
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, str(ROOT / "proteus_bridge"))
+        cls.directory = tempfile.TemporaryDirectory()
+        with mock.patch.dict(os.environ, {"MODEL_CALL_LOG": str(Path(cls.directory.name) / "calls.jsonl")}):
+            import proxy_hooks
+        cls.hooks = proxy_hooks
+
+    @classmethod
+    def tearDownClass(cls):
+        usage.set_log_file(None)
+        cls.directory.cleanup()
+
+    def hooked(self, data):
+        return asyncio.run(self.hooks.proxy_handler_instance.async_pre_call_hook(None, None, data, "completion"))
+
+    def test_mutator_gets_the_output_cap_and_thinking(self):
+        data = self.hooked({"model": "Qwen3.8-27B-thinking", "temperature": 0.7, "messages": []})
+        self.assertEqual((data["max_tokens"], data["temperature"]), (self.hooks.MUTATOR_MAX_TOKENS, 0))
+        self.assertTrue(data["extra_body"]["chat_template_kwargs"]["enable_thinking"])
+
+    def test_auditor_and_explicit_lengths_are_left_alone(self):
+        self.assertNotIn("max_tokens", self.hooked({"model": "auditor-Qwen3.8-27B", "messages": []}))
+        self.assertEqual(self.hooked({"model": "Qwen3.8-27B-thinking", "max_tokens": 100})["max_tokens"], 100)
+
+
 class ProteusPrefixTests(unittest.TestCase):
     def test_bridge_and_proxy_agree_on_the_auditor_prefix(self):
         text = (ROOT / "proteus_bridge" / "proxy_hooks.py").read_text(encoding="utf-8")

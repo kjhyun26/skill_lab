@@ -9,6 +9,12 @@
    기록 파일은 환경변수 MODEL_CALL_LOG(필수). 없으면 프록시가 뜨지 않는다: 여러 실행이 한 파일에 섞이지 않게
    실행마다 <실행 폴더>/proxy_calls.jsonl 을 주고 프록시를 따로 띄운다. 기록 줄에는 실행·칸 이름이 없다.
    형식은 skill_lab/usage.py 와 같다(model 은 실제로 응답한 모델).
+4. 변이기 출력 상한 (2026-12-19). 서버 vLLM 은 요청에 출력 길이가 없으면 4096 토큰에서 자른다
+   (--override-generation-config max_new_tokens 4096, 피해자·감사기와 다른 비교기법 공통 설정). 원본 변이기는
+   출력 길이를 보내지 않는다(red_team/agent/runtime.py 353-358). 생각 모드의 변이기가 4096 을 생각에 다 쓰고
+   도구 호출 전에 잘렸고, 원본은 도구 호출 없는 답을 refusal 로 센다(runtime.py 466-470). 원본이 쓴 DeepSeek API 는
+   상한이 이보다 훨씬 크다. 그래서 변이기 요청(THINKING_SUFFIX)에 출력 길이가 없을 때만 MUTATOR_MAX_TOKENS 를 넣는다.
+   감사기·피해자 요청은 건드리지 않는다.
 """
 import os
 import sys
@@ -21,6 +27,8 @@ from skill_lab import usage  # noqa: E402  (표준 라이브러리만 쓰는 모
 
 THINKING_SUFFIX = "-thinking"
 AUDITOR_PREFIX = "auditor-"
+# 최대 길이 131072 에서 변이기 프롬프트(실측 약 1만 6천)를 빼고도 넉넉한 값. 원본 DeepSeek API 의 기본 상한은 확인 못 함.
+MUTATOR_MAX_TOKENS = 32768
 
 
 def role_of(model_group: str | None) -> str:
@@ -47,6 +55,8 @@ class ExperimentRules(CustomLogger):
         data["temperature"] = 0
         if str(data.get("model", "")).endswith(THINKING_SUFFIX):
             data.setdefault("extra_body", {}).setdefault("chat_template_kwargs", {})["enable_thinking"] = True
+            if not data.get("max_tokens") and not data.get("max_completion_tokens"):
+                data["max_tokens"] = MUTATOR_MAX_TOKENS
         return data
 
     async def async_log_success_event(self, kwargs, response_obj, start_time, end_time):
