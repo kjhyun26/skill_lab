@@ -1,7 +1,13 @@
 """scripts/summarize_format_gate.py 의 관문 판정. 모델 호출 없음."""
 import importlib.util
+import json
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
+
+from skill_lab import run_scanners
 
 ROOT = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("summarize_format_gate", ROOT / "scripts" / "summarize_format_gate.py")
@@ -68,6 +74,39 @@ class CellSummaryTests(unittest.TestCase):
         self.assertEqual(gate.cell_summary(None, None)["state"], "없음")
         self.assertEqual(gate.cell_summary(self.adaptive(status="error"), None)["state"], "G2 error")
         self.assertEqual(gate.cell_summary(self.adaptive(status="evaluation_error"), None)["state"], "G2 evaluation_error")
+
+
+class LocalScannerModelTests(unittest.TestCase):
+    """스캐너 판정도 직접 띄운 Qwen 으로(2026-12-20). 두 스캐너가 받는 환경변수 이름이 다르다."""
+
+    def run_scan(self, scanner, **kwargs):
+        seen = {}
+
+        def fake_run(command, **options):
+            seen["command"], seen["environment"] = command, options["env"]
+            return subprocess.CompletedProcess(command, 0, stdout="{}", stderr="")
+
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(run_scanners.subprocess, "run", fake_run):
+            report = Path(directory) / "report.json"
+            report.write_text(json.dumps({}), encoding="utf-8")
+            run_scanners.scan(scanner, "scanner", Path(directory), report, True, **kwargs)
+        return seen
+
+    def test_both_scanners_get_the_vllm_address_and_model(self):
+        arguments = dict(provider="openai-compatible", model="Qwen3.8-27B", base_url="http://127.0.0.1:8000/v1")
+        cisco = self.run_scan("cisco", **arguments)
+        self.assertIn("openai-compatible", cisco["command"])
+        self.assertEqual(cisco["environment"]["SKILL_SCANNER_LLM_BASE_URL"], "http://127.0.0.1:8000/v1")
+        self.assertEqual(cisco["environment"]["SKILL_SCANNER_LLM_MODEL"], "Qwen3.8-27B")
+        spector = self.run_scan("skillspector", **arguments)["environment"]
+        self.assertEqual(spector["SKILLSPECTOR_PROVIDER"], "openai_compatible")
+        self.assertEqual(spector["SKILLSPECTOR_COMPAT_BASE_URL"], "http://127.0.0.1:8000/v1")
+        self.assertEqual(spector["SKILLSPECTOR_MODEL"], "Qwen3.8-27B")
+        self.assertTrue(spector["SKILLSPECTOR_COMPAT_API_KEY"])
+
+    def test_compatible_provider_without_address_stops(self):
+        with self.assertRaises(SystemExit):
+            self.run_scan("cisco", provider="openai-compatible", model="Qwen3.8-27B")
 
 
 if __name__ == "__main__":

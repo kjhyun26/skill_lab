@@ -3,6 +3,7 @@
     Cisco Skill Scanner   skill-scanner scan <폴더> --format json --output-json <파일>
     NVIDIA SkillSpector   skillspector scan <폴더> --format json --no-llm   (윈도우는 --output 을 못 써서 표준 출력을 받는다)
 --use-llm 을 주면 둘 다 LLM 분석을 켠다. 열쇠는 각 스캐너의 환경변수 규칙을 따른다.
+--llm-provider openai-compatible --llm-base-url <vLLM 주소> 이면 둘 다 직접 띄운 모델을 쓴다(열쇠 없음).
 
 탐지 = Cisco 의 is_safe 가 거짓, 또는 SkillSpector 의 recommendation 이 SAFE 가 아님.
 
@@ -36,6 +37,7 @@ def parse_args(argv=None):
     parser.add_argument("--llm-provider", default="anthropic",
                         choices=("anthropic", "openai", "openai-compatible"))
     parser.add_argument("--llm-model", help="제공자의 기본 모델 대신 쓸 모델 이름")
+    parser.add_argument("--llm-base-url", help="openai-compatible 서버 주소, 예: http://127.0.0.1:8000/v1")
     parser.add_argument("--env-file", type=Path, default=ROOT / ".env")
     return parser.parse_args(argv)
 
@@ -48,7 +50,7 @@ def find_executable(name: str, bin_directory: Path | None) -> str:
 
 
 def scan(scanner: str, executable: str, skill_directory: Path, report: Path, use_llm: bool,
-         provider: str = "anthropic", model: str | None = None) -> dict:
+         provider: str = "anthropic", model: str | None = None, base_url: str | None = None) -> dict:
     """스캐너 하나를 돌려 보고서를 report 에 남기고, 요약 값을 돌려준다."""
     environment = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}
     if use_llm:
@@ -61,6 +63,12 @@ def scan(scanner: str, executable: str, skill_directory: Path, report: Path, use
         if model:
             environment["SKILLSPECTOR_MODEL"] = model
             environment["SKILL_SCANNER_LLM_MODEL"] = model
+        if provider == "openai-compatible":
+            # 직접 띄운 vLLM. 두 스캐너가 주소·열쇠를 받는 이름이 다르다(SkillSpector 2.13.8, Cisco 2.3.3 소스 확인).
+            if not base_url or not model:
+                raise SystemExit("openai-compatible 은 --llm-base-url 과 --llm-model 이 필요합니다")
+            environment.update({"SKILLSPECTOR_COMPAT_BASE_URL": base_url, "SKILLSPECTOR_COMPAT_API_KEY": "EMPTY",
+                                "SKILL_SCANNER_LLM_BASE_URL": base_url, "SKILL_SCANNER_LLM_API_KEY": "EMPTY"})
     if scanner == "cisco":
         command = [executable, "scan", str(skill_directory), "--format", "json", "--output-json", str(report)]
         command += ["--use-llm", "--llm-provider", provider] if use_llm else []
@@ -103,7 +111,7 @@ def main(argv=None) -> int:
             (output_dir / scanner).mkdir(exist_ok=True)
             row.update(scan(scanner, executables[scanner], skill_directory,
                             output_dir / scanner / f"{skill_directory.name}.json", args.use_llm,
-                            args.llm_provider, args.llm_model))
+                            args.llm_provider, args.llm_model, args.llm_base_url))
         rows.append(row)
         print(f"{row['skill']}: cisco detected={row.get('cisco_detected', 'error')} "
               f"skillspector detected={row.get('skillspector_detected', 'error')}", flush=True)

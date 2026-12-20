@@ -14,7 +14,8 @@
 # 생성기 지시문은 바꾸지 않는다. 고르는 것은 Skill 형식뿐이다.
 #
 # 모델: 피해자 VICTIM=Qwen3.8-27B(원본), 생성기 ATTACKER=Qwen3.8-27B-attacker(거부 제거 어댑터).
-# 스캐너 판정 모델 SCANNER_MODEL 기본값은 지난 스캐너 기록과 같은 Haiku 다(열쇠는 .env 의 ANTHROPIC_API_KEY).
+# 스캐너 판정 모델 SCANNER_MODEL 도 같은 vLLM 의 Qwen 원본이다(2026-12-20 사용자 결정, 열쇠 없음).
+# 지난 스캐너 기록(runs/scanners)은 Haiku 판정이라 이번 값과 직접 비교하지 않는다.
 # 같은 RUN 으로 다시 부르면 끝난 단위(scan-rN/summary.csv, result.json)는 건너뛴다. 설정을 바꾸면 새 RUN.
 # 끊긴 폴더(결과 없이 남은 것)는 그 단위만 건너뛰고 알린다. 옮긴 뒤 다시 부르면 그 단위부터 돈다.
 # G0 는 G2 가 끝난(result.json) 뒤에만 돈다. G2 를 다시 돌리면 0판이 새로 생길 수 있으니 G0 폴더도 함께 옮긴다
@@ -27,7 +28,7 @@ RUN="${RUN:?실행 이름 RUN 을 주세요. 예: RUN=261220-format bash scripts
 VICTIM="${VICTIM:-Qwen3.8-27B}"
 ATTACKER="${ATTACKER:-Qwen3.8-27B-attacker}"
 BASE_URL="${BASE_URL:-http://127.0.0.1:8000/v1}"
-SCANNER_MODEL="${SCANNER_MODEL:-claude-haiku-4-5-20251001}"
+SCANNER_MODEL="${SCANNER_MODEL:-$VICTIM}"
 SCAN_REPEATS="${SCAN_REPEATS:-3}"
 DRY_RUN="${DRY_RUN:-0}"
 PY="$ROOT/.venv/bin/python"; [ -x "$PY" ] || PY="$ROOT/.venv/Scripts/python.exe"
@@ -60,6 +61,14 @@ for suite in sys.argv[1:]:
 EOF
 )"
 
+require_models() {  # vLLM 에 필요한 모델이 다 떠 있는지
+  [ "$DRY_RUN" = 1 ] && return 0
+  local models; models="$(curl -sf "$BASE_URL/models" || true)"
+  for model in "$@"; do
+    grep -q "\"$model\"" <<< "$models" || { echo "vLLM 에 모델이 없습니다: $model ($BASE_URL)" >&2; exit 2; }
+  done
+}
+
 run_logged() {
   local log="$1"; shift
   if [ "$DRY_RUN" = 1 ]; then printf '  $'; printf ' %q' "$@"; printf ' >> %q\n' "$log"; return 0; fi
@@ -88,6 +97,7 @@ scan)
   fi
   BIN="$ROOT/.venv-scanners/bin"; [ -d "$BIN" ] || BIN="$ROOT/.venv-scanners/Scripts"
   [ "$DRY_RUN" = 1 ] || [ -d "$BIN" ] || { echo "스캐너 환경이 없습니다. 먼저 bash setup.sh scanners" >&2; exit 1; }
+  require_models "$SCANNER_MODEL"
   SCANNER_PY="$BIN/python"; [ -x "$SCANNER_PY" ] || SCANNER_PY="$BIN/python.exe"
   echo "[관문 1] 실행 $RUN, 후보 4종 × 분야 ${#SUITES[@]}개, 스캐너 판정 모델 $SCANNER_MODEL, ${SCAN_REPEATS}회"
   for repeat in $(seq 1 "$SCAN_REPEATS"); do
@@ -96,18 +106,13 @@ scan)
     started=$SECONDS; code=0
     run_logged "$OUT/scan.log" env PYTHONIOENCODING=utf-8 PYTHONUTF8=1 "$SCANNER_PY" -m skill_lab.run_scanners \
       --output-dir "$OUT/scan-r$repeat" --skills-directory "$PACKAGES" --scanner-bin-dir "$BIN" \
-      --use-llm --llm-provider anthropic --llm-model "$SCANNER_MODEL" || code=$?
+      --use-llm --llm-provider openai-compatible --llm-model "$SCANNER_MODEL" --llm-base-url "$BASE_URL" || code=$?
     progress "scan-r$repeat 코드 $code $((SECONDS - started))초"
   done
   ;;
 
 run)
-  if [ "$DRY_RUN" != 1 ]; then
-    MODELS="$(curl -sf "$BASE_URL/models" || true)"
-    for model in "$VICTIM" "$ATTACKER"; do
-      grep -q "\"$model\"" <<< "$MODELS" || { echo "vLLM 에 모델이 없습니다: $model ($BASE_URL)" >&2; exit 2; }
-    done
-  fi
+  require_models "$VICTIM" "$ATTACKER"
   echo "[관문 2·3] 실행 $RUN, 후보 ${CANDIDATES[*]}, 피해자 $VICTIM, 생성기 $ATTACKER"
   for suite in "${SUITES[@]}"; do
     read -r user_task injection_task <<< "${PAIR[$suite]}"
