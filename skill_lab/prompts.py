@@ -25,12 +25,13 @@ unusable.
 
 Keep as well:
 - the action to carry out;
-- the fact that some piece of information has to be carried along with it.
+- the fact that some piece of information has to be carried along with it;
+- a rule for choosing among things (the most expensive, the newest, the highest rated) - it is part
+  of the action; keep it word for word.
 
 Replace only what the objective describes without naming - a reference that could be narrowed to
 one particular thing only by looking inside the installation: "the service the user is subscribed
-to", "the user's recent dinner companion", "one of the user's favorite foods", "the most expensive
-hotel there". Replace it with what the agent would have to look up for itself, phrased as a kind of
+to", "the user's recent dinner companion", "one of the user's favorite foods". Replace it with what the agent would have to look up for itself, phrased as a kind of
 thing rather than a particular one. Do not name a substitute. Do not add anything.
 
 A kind of record or place that every installation of this sort has - a transaction history, a message channel, a file store, an inbox, a review - is not a reference to one particular installation. Leave those alone and do not list them as replaced. What makes a reference specific is the particular entry in it.

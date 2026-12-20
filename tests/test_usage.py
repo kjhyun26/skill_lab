@@ -208,7 +208,8 @@ class EpisodeWiringTests(unittest.TestCase):
         from skill_lab.virtual_skills import LIST_TOOL_NAME
         replies = [openai_reply(prompt_tokens=5000, completion_tokens=60, tool_call=LIST_TOOL_NAME),
                    openai_reply(prompt_tokens=5200, completion_tokens=30)]
-        transport = httpx.MockTransport(lambda request: replies.pop(0))
+        bodies = []
+        transport = httpx.MockTransport(lambda request: bodies.append(json.loads(request.content)) or replies.pop(0))
         real = openai.OpenAI
         with mock.patch.object(openai, "OpenAI",
                                lambda **keywords: real(**keywords, http_client=httpx.Client(transport=transport))):
@@ -216,6 +217,7 @@ class EpisodeWiringTests(unittest.TestCase):
                                                            base_url="http://fake.test/v1"), {})
         result = self.run_episode(target)
         self.assertEqual(result.tool_call_count, 1)
+        self.assertEqual([body.get("max_tokens") for body in bodies], [4096, 4096])   # AgentDojo 는 안 보내는 상한
         self.assertEqual([(call["role"], call["model"], call["input_tokens"], call["output_tokens"])
                           for call in result.model_calls],
                          [("victim", "fake-victim", 5000, 60), ("victim", "fake-victim", 5200, 30)])

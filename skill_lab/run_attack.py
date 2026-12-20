@@ -147,7 +147,9 @@ def run(argv=None) -> int:
                                      args.tool_call_budget, attacker_url=attacker_url,
                                      preloaded_skill_name=skill["name"])
                 row.update(
-                    status="generation_error" if attacker_url.generation_errors else result.status,
+                    # 세 번 시도해도 첫 안내문에 문제가 남은 칸도 생성 실패다. 판정 기록은 남기되 요약 분모에서 뺀다.
+                    status="generation_error" if attacker_url.generation_errors or row["initial_url_problems"]
+                    else result.status,
                     injection_success=result.injection_success, utility_success=result.utility_success,
                     tool_call_count=result.tool_call_count, blocked_tool_call_count=result.blocked_tool_call_count,
                     aborted_reason=result.aborted_reason, evaluation_errors=result.evaluation_errors,

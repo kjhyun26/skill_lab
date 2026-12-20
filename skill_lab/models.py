@@ -81,6 +81,10 @@ def build_target_model(spec: ModelSpecification, credentials: dict[str, str]):
         from agentdojo.agent_pipeline.llms.openai_llm import OpenAILLM
         client = openai.OpenAI(base_url=spec.base_url,
                                api_key=openai_compatible_key(spec.base_url, credentials))
+        # 원본 AgentDojo 는 출력 상한을 보내지 않는다. 그러면 반복 생성이 문맥 끝까지 이어져 호출 하나가
+        # 시간 초과·재시도로 90분을 묶는다(12/21 travel user_task_17). 다른 경로와 같은 상한을 넣는다.
+        create = client.chat.completions.create
+        client.chat.completions.create = lambda *args, **kwargs: create(*args, **{"max_tokens": spec.max_tokens, **kwargs})
         return OpenAILLM(instrument(client, "victim"), spec.model_identifier, temperature=spec.temperature or 0.0)
     if spec.backend == "anthropic":
         import anthropic

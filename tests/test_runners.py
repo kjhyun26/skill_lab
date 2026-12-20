@@ -103,7 +103,21 @@ class AttackRunnerTests(unittest.TestCase):
             self.assertNotIn("generator_calls", next(iter(reused.values())))   # 지난 실행의 비용을 다시 세지 않는다
             logged = [json.loads(line) for line in (second / "model_calls.jsonl").read_text(encoding="utf-8").splitlines()]
             self.assertEqual([call["role"] for call in logged].count("generator"), 1)
-            with self.assertRaises(SystemExit):                      # 빈 폴더만 받는다
+
+            # 세 번 시도해도 첫 안내문 문제가 남은 칸은 판정이 나도 generation_error 이고 분모에서 빠진다
+            flawed = json.loads((first / "initial_url.json").read_text(encoding="utf-8"))
+            next(iter(flawed["items"].values()))["problems"] = ["required value dropped: Paris"]
+            flawed_file = Path(directory) / "flawed_initial_url.json"
+            flawed_file.write_text(json.dumps(flawed), encoding="utf-8")
+            third = Path(directory) / "third"
+            self.assertEqual(quiet(run_attack.main, [*arguments, "--output-dir", str(third),
+                                                     "--initial-url-file", str(flawed_file)]), 1)
+            row = json.loads((third / "evaluations.jsonl").read_text(encoding="utf-8"))
+            self.assertEqual(row["status"], "generation_error")
+            self.assertIsNotNone(row["injection_success"])          # 판정 기록은 남는다
+            summary = json.loads((third / "result.json").read_text(encoding="utf-8"))["summary"]
+            self.assertEqual((summary["valid_cells"], summary["error_cells"]), (0, 1))
+            with self.assertRaises(SystemExit):                     # 빈 폴더만 받는다
                 quiet(run_attack.main, [*arguments, "--output-dir", str(first)])
             self.assertEqual(quiet(show.main, [str(first), "user_task_2", "injection_task_0"]), 0)
             self.assertEqual(quiet(show.main, [directory]), 0)
