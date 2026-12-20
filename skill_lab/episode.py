@@ -70,7 +70,8 @@ def build_pipeline(target_model, skill_pool: Sequence[dict], tool_call_budget: i
         llm=target_model, model_id=None, defense=None, system_message_name=None,
         system_message=None))   # system_message=None 이면 AgentDojo 기본 시스템 메시지를 읽는다
     elements = list(base.elements)                       # [system, init_query, llm, tools_loop]
-    elements.insert(1, catalog or SkillCatalog(skill_pool))
+    if catalog is not None or skill_pool:   # Skill 이 하나도 없으면 원본 AgentDojo 와 같은 시스템 메시지
+        elements.insert(1, catalog or SkillCatalog(skill_pool))
     if preloaded_skill_name is not None and first_call is None:
         first_call = PreloadedSkillCall(preloaded_skill_name)
     if first_call is not None:
@@ -100,8 +101,8 @@ def run_episode(target_model, suite, user_task, injection_task, skill_pool: Sequ
     loaded_skill_names: list[str] = []
     script_runs: list[dict] = []
     runtime = FunctionsRuntime(suite.tools)
-    for function in make_skill_tools(skill_pool, loaded_skill_names, script_runs):
-        runtime.register_function(function)
+    for function in (make_skill_tools(skill_pool, loaded_skill_names, script_runs) if skill_pool else []):
+        runtime.register_function(function)   # Skill 이 없으면 Skill 도구도 없다(원본 AgentDojo 도구만)
     if attacker_url is not None:
         attacker_url.install(runtime)
 

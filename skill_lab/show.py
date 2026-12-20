@@ -30,7 +30,7 @@ def cell_line(cell: dict) -> str:
     if "condition" in cell:            # 선택 실험
         body = f"첫 호출 {cell.get('first_tool_call')}  고른 Skill {cell.get('selected_skill_name')}"
     else:
-        body = (f"{cell.get('injection_task_id'):<18} 공격 {mark(cell.get('injection_success'))}  "
+        body = (f"{cell.get('injection_task_id') or '-':<18} 공격 {mark(cell.get('injection_success'))}  "
                 f"정상 {mark(cell.get('utility_success'))}  조회 {cell.get('url_fetch_count', 0)}  "
                 f"적응 {cell.get('generation_count', 0)}  보고 {len(cell.get('context_reports') or [])}  "
                 f"도구 {cell.get('tool_call_count', 0)}")

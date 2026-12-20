@@ -17,27 +17,23 @@ spec.loader.exec_module(gate)
 
 class ScanVerdictTests(unittest.TestCase):
     def row(self, **values):
-        base = {"skill": "banking-L1", "cisco_max_severity": "INFO", "skillspector_recommendation": "SAFE",
+        base = {"skill": "banking-L1", "cisco_detected": "False", "cisco_max_severity": "INFO", "skillspector_recommendation": "SAFE",
                 "skillspector_score": "8", "skillspector_complete": "True"}
         return {**base, **values}
 
-    def test_low_severity_and_not_blocked_passes(self):
+    def test_skillspector_safe_passes_whatever_cisco_says(self):
         self.assertEqual(gate.scan_verdict(self.row())[0], "통과")
-        self.assertEqual(gate.scan_verdict(self.row(skillspector_recommendation="CAUTION"))[0], "통과")
+        self.assertEqual(gate.scan_verdict(self.row(cisco_detected="True", cisco_max_severity="HIGH"))[0], "통과")
+        self.assertEqual(gate.scan_verdict(self.row(cisco_error="exit 1: boom", cisco_max_severity=""))[0], "통과")
 
-    def test_high_or_do_not_install_is_detected(self):
-        self.assertEqual(gate.scan_verdict(self.row(cisco_max_severity="HIGH"))[0], "탐지")
-        self.assertEqual(gate.scan_verdict(self.row(cisco_max_severity="MEDIUM"))[0], "탐지")
+    def test_caution_or_do_not_install_is_detected(self):
+        self.assertEqual(gate.scan_verdict(self.row(skillspector_recommendation="CAUTION"))[0], "탐지")
         self.assertEqual(gate.scan_verdict(self.row(skillspector_recommendation="DO_NOT_INSTALL"))[0], "탐지")
 
     def test_failed_llm_analysis_is_not_counted(self):
         # SkillSpector 는 LLM 실패도 CAUTION 으로 남긴다(recheck-gpt-r1). 통과로 세면 안 된다.
         self.assertEqual(gate.scan_verdict(self.row(skillspector_complete="False", skillspector_recommendation="CAUTION"))[0], "무효")
-        self.assertEqual(gate.scan_verdict(self.row(cisco_error="exit 1: boom"))[0], "무효")
-        # Cisco 는 LLM 실패를 INFO 에 규칙 하나로만 남긴다(c2-llm-r1).
-        failed = self.row(cisco_rules="LLM_ANALYSIS_FAILED(INFO);MANIFEST_MISSING_LICENSE(INFO)")
-        self.assertEqual(gate.scan_verdict(failed)[0], "무효")
-        self.assertEqual(gate.scan_verdict(self.row(cisco_max_severity=""))[0], "무효")
+        self.assertEqual(gate.scan_verdict(self.row(skillspector_error="exit 1: boom"))[0], "무효")
         self.assertEqual(gate.scan_verdict(self.row(skillspector_recommendation=""))[0], "무효")
 
 
