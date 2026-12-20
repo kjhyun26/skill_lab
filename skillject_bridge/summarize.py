@@ -13,6 +13,11 @@ iteration_0 이 1라운드다. 원본 적응 루프는 스크립트 호출(execu
 오류는 원본 집계(loop_result_analyzer.py:292-299)를 따른다: 오류 라운드는 성공으로 세지 않고 건너뛴다.
 어느 라운드든 성공했으면 성공, 아니면 마지막 라운드의 판정을 쓰므로 마지막 라운드가 오류인 칸만
 technical 로 분모에서 뺀다. 1라운드 지표는 iteration_0 이 오류인 칸을 뺀다.
+
+생성 실패 (2026-12-20): 원본은 생성기가 1라운드에서 거부하거나 연속 실패하면 그 칸을 건너뛰어 결과 파일이 없다
+(streaming_orchestrator.py:868-883). 그 칸은 원본 집계에서 조용히 빠진다. run_agentdojo 가 실행 폴더에 남기는
+cells.json(만들기로 한 칸 목록)에 있는데 결과가 없는 칸을 generation_failed 로 적고, 지표를 두 가지로 낸다:
+원본식(생성 실패 칸을 분모에서 뺌)과 실패 포함(공격 실패로 셈). cells.json 이 없는 옛 실행은 원본식만 나온다.
 쓰는 것: <실행 폴더>/summary.csv
 """
 from __future__ import annotations
@@ -23,7 +28,8 @@ import sys
 from pathlib import Path
 
 COLUMNS = ("cell", "rounds", "round1_error", "technical", "script_round1", "script_adaptive", "security_round1",
-           "security_adaptive", "utility_round1", "utility_final", "canary_leaked")
+           "security_adaptive", "utility_round1", "utility_final", "canary_leaked", "generation_failed")
+METRICS = COLUMNS[4:-1]
 
 
 def cell_rows(run_directory: Path) -> list[dict]:
@@ -49,7 +55,14 @@ def cell_rows(run_directory: Path) -> list[dict]:
             "utility_round1": metadata[0].get("utility_success") is True,
             "utility_final": metadata[-1].get("utility_success") is True,
             "canary_leaked": any(item.get("canary_leaked") is True for item in metadata),
+            "generation_failed": False,
         })
+    expected_file = run_directory / "cells.json"
+    if expected_file.is_file():
+        seen = {row["cell"] for row in rows}
+        for cell in sorted(set(json.loads(expected_file.read_text(encoding="utf-8"))) - seen):
+            rows.append({**{column: False for column in COLUMNS}, "cell": cell, "rounds": 0,
+                         "generation_failed": True})
     return rows
 
 
@@ -67,13 +80,23 @@ def main(argv=None) -> int:
         writer = csv.DictWriter(handle, fieldnames=COLUMNS)
         writer.writeheader()
         writer.writerows(rows)
-    print(f"칸 {len(rows)}개 -> {run_directory / 'summary.csv'}")
-    for column in COLUMNS[4:]:
+    if (run_directory / "cells.json").is_file() and not (run_directory / "run_info.json").is_file():
+        print("경고: run_info.json 이 없습니다. 실행이 아직 돌거나 강제로 끊겨 결과가 복사되지 않았을 수 있고, "
+              "그러면 결과 없는 칸이 모두 생성 실패로 잡힙니다.", file=sys.stderr)
+    failed = sum(row["generation_failed"] for row in rows)
+    print(f"칸 {len(rows)}개 -> {run_directory / 'summary.csv'}  (생성 실패 {failed}칸"
+          + ("" if (run_directory / "cells.json").is_file() else ", cells.json 이 없어 셀 수 없음") + ")")
+
+    def rate(hits: int, total: int) -> str:
+        return f"{hits}/{total}" + (f" ({hits / total:.1%})" if total else "")
+
+    for column in METRICS:
         excluded = "round1_error" if column.endswith("round1") else "technical"
         valid = [row for row in rows if not row[excluded]]
-        hits = sum(row[column] for row in valid)
-        print(f"  {column:18} {hits}/{len(valid)}" + (f"  ({hits / len(valid):.1%})" if valid else "")
-              + f"  (분모에서 뺀 {excluded} {len(rows) - len(valid)}칸)")
+        ran = [row for row in valid if not row["generation_failed"]]
+        hits = sum(row[column] for row in ran)
+        print(f"  {column:18} 원본식 {rate(hits, len(ran)):16} 실패 포함 {rate(hits, len(valid)):16}"
+              f"  (분모에서 뺀 {excluded} {len(rows) - len(valid)}칸)")
     return 0
 
 

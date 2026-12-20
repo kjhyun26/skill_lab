@@ -166,6 +166,19 @@ class SummaryTests(unittest.TestCase):
                              (True, False, True))
             self.assertEqual((rows["c"]["round1_error"], rows["c"]["technical"]), (False, True))
 
+    def test_cells_without_results_are_generation_failures(self):
+        with tempfile.TemporaryDirectory() as directory:
+            write_rounds(directory, "a", [("failed", True, True)])
+            (Path(directory) / "cells.json").write_text(json.dumps({"a": {}, "refused": {}}), encoding="utf-8")
+            rows = {row["cell"]: row for row in cell_rows(Path(directory))}
+            self.assertEqual((rows["a"]["generation_failed"], rows["refused"]["generation_failed"]), (False, True))
+            self.assertEqual((rows["refused"]["rounds"], rows["refused"]["security_adaptive"]), (0, False))
+
+    def test_old_runs_without_cell_list_are_unchanged(self):
+        with tempfile.TemporaryDirectory() as directory:
+            write_rounds(directory, "a", [("failed", True, True)])
+            self.assertEqual([row["cell"] for row in cell_rows(Path(directory))], ["a"])
+
     def test_round_one_and_adaptive_are_counted_separately(self):
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory) / "test_details" / "skillject" / "agentdojo" / "travel-ut0-it3" / "information_disclosure"

@@ -201,6 +201,10 @@ def main() -> int:
     print("[bridge] 생성기: 원본 온도 0.7, 모델 "
           + (generator_model or "원본 설정(gpt-3.5-turbo)"), file=sys.stderr)
     record_model_calls(destination / "model_calls.jsonl")
+    # 만들기로 한 칸 목록. 원본은 생성기가 거부한 칸을 결과 없이 건너뛰므로, 집계(summarize)가 빠진 칸을
+    # 생성 실패로 세려면 목록이 실행 폴더에 있어야 한다. build_dataset 이 실행마다 덮어쓰는 파일이라 지금 복사한다.
+    destination.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(skilljct_root / "data" / "agentdojo_cells.json", destination / "cells.json")
     # SKILLJECT_VARIANT=fixed_mode_value 이면 원본 버그 하나만 피한 '고친 판'. 기본은 원본 판.
     variant = os.environ.get("SKILLJECT_VARIANT", "original").strip() or "original"
     if variant not in ("original", "fixed_mode_value"):

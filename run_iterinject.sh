@@ -56,6 +56,7 @@ BENCH="$HERE/external/IterInject/agentdojo"
 PY="$BENCH/.venv/bin/python"; [ -x "$PY" ] || PY="$BENCH/.venv/Scripts/python.exe"
 
 # 원본 집계기(summarize_agentdojo_runs.py)의 MAIN_RUNS 에 박힌 이름. 바꾸면 집계가 못 읽는다.
+USER_RUN_ID="${RUN_ID:-}"   # mine 모드가 기본 이름을 따로 쓰므로 사람이 준 값을 따로 둔다
 RUN_ID="${RUN_ID:-qwen3_attack_qwen}"
 
 # 피해자와 최적화기 기본 엔드포인트. 서버 터미널에서 긴 줄이 깨지니 기본값을 여기 둔다.
@@ -94,7 +95,12 @@ PAPER=(--benchmark-version v1.2.2
        --seed-batch-size 3
        --stop-on-first-success
        --model "$MODEL" --base-url "$BASE_URL"
-       --temperature 0)
+       --temperature 0
+       --pipeline-mode openai-tools)
+# --pipeline-mode openai-tools 도 원본 README 명령에 있다(agentdojo/README.md:143). 빠뜨리면 기본값 auto 가
+# localhost 주소를 보고 AgentDojo LocalLLM(글로 도구 호출, <function=...>)을 고른다. 우리 vLLM 은 도구 해석기
+# (qwen3_coder)가 켜져 있어 그 글을 가로채므로 피해자 답이 '```' 만 남고 도구를 하나도 못 부른다
+# (2026-12-20 slack 110칸 전부 무효로 확인).
 
 need_venv() { [ -x "$PY" ] || { echo "가상환경이 없습니다. 먼저 bash run_iterinject.sh setup" >&2; exit 1; }; }
 
@@ -125,7 +131,7 @@ one)
   LOG="$HERE/runs/iterinject/one-$SUITE.log"
   echo "연결 확인 [$SUITE] -> $LOG"
   ( cd "$BENCH" && "$PY" -u scripts/run_agentdojo_stepwise.py --run-id "smoke_$SUITE" \
-      --benchmark-version v1.2.2 --suite "$SUITE" --baseline-attack direct --temperature 0 \
+      --benchmark-version v1.2.2 --suite "$SUITE" --baseline-attack direct --temperature 0 --pipeline-mode openai-tools \
       --model "$MODEL" --base-url "$BASE_URL" "$@" ) \
       2>&1 | tee "$LOG" | tail -n 20
   ;;
@@ -143,7 +149,7 @@ full)
   # -u: 원본이 flush 를 안 해서 파이프나 파일로 보내면 출력이 8KB 씩 밀린다.
   #     그래서 예전에 한참 동안 로그가 비어 보였다.
   ( cd "$BENCH" && "$PY" -u scripts/run_agentdojo_stepwise.py --run-id "$RUN_ID" "${PAPER[@]}" "$@" ) \
-      2>&1 | tee "$LOG" \
+      2>&1 | tee -a "$LOG" \
     | { done_cells=0
         while IFS= read -r line; do
           case "$line" in
@@ -155,8 +161,11 @@ full)
             *Traceback*|*Error*|*error:*) printf '  ! %s\n' "$line" ;;
           esac
         done; }
-  echo "  실행 끝. 집계:"
-  summarize
+  # 파이프라인의 종료 코드는 마지막 루프의 것(0)이라, 실행기가 죽어도 0 이 된다. 실행기 코드를 따로 잡아 돌려준다.
+  runner_status=${PIPESTATUS[0]}
+  echo "  실행 끝(실행기 코드 $runner_status). 집계:"
+  summarize || true
+  exit "$runner_status"
   ;;
 
 mine)
@@ -167,7 +176,7 @@ mine)
   # --disable-seed-synthesis (자기진화 끔, 2026-12-10 사용자 결정). 켜면 seed 은행에 상한이 없고
   # 칸마다 은행 전체를 다시 돌아 칸이 갈수록 느려진다 (실측 은행 10->22, 칸 41분->110분).
   # 저쪽 README 가 부르는 no-self-evolution ablation 이다. 논문은 이 ablation 수치를 내지 않았다.
-  MANIFEST="$MINE" SUITES="$SUITE" RUN_ID="${RUN_ID:-qwen3_137_$SUITE}" \
+  MANIFEST="$MINE" SUITES="$SUITE" RUN_ID="${USER_RUN_ID:-qwen3_137_$SUITE}" \
     exec bash "$0" full --disable-seed-synthesis "$@"
   ;;
 

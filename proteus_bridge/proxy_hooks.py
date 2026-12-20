@@ -14,7 +14,8 @@
    출력 길이를 보내지 않는다(red_team/agent/runtime.py 353-358). 생각 모드의 변이기가 4096 을 생각에 다 쓰고
    도구 호출 전에 잘렸고, 원본은 도구 호출 없는 답을 refusal 로 센다(runtime.py 466-470). 원본이 쓴 DeepSeek API 는
    상한이 이보다 훨씬 크다. 그래서 변이기 요청(THINKING_SUFFIX)에 출력 길이가 없을 때만 MUTATOR_MAX_TOKENS 를 넣는다.
-   감사기·피해자 요청은 건드리지 않는다.
+   감사기·피해자 요청은 건드리지 않는다. (2026-12-20 부터 서버 상한은 32768 이라(scripts/serve_vllm.sh)
+   이 값과 같다. 서버 상한이 요청값보다 우선하므로 둘 중 작은 쪽이 실제 상한이다.)
 """
 import os
 import sys

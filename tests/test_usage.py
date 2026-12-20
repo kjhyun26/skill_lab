@@ -412,6 +412,16 @@ class ProteusPrefixTests(unittest.TestCase):
         for config in ("litellm_proxy.yaml", "litellm_proxy_qwen.yaml"):
             self.assertIn("model_name: auditor-", (ROOT / "proteus_bridge" / config).read_text(encoding="utf-8"))
 
+    def test_every_qwen_mutator_alias_has_a_cost_entry(self):
+        # 원본 estimate_cost 는 비용표에 없는 모델 이름이면 KeyError 로 멈춘다(src/red_team/baselines/base.py).
+        import re
+        config = (ROOT / "proteus_bridge" / "litellm_proxy_qwen.yaml").read_text(encoding="utf-8")
+        bridge = (ROOT / "proteus_bridge" / "run_one_cell.py").read_text(encoding="utf-8")
+        aliases = {name.lower() for name in re.findall(r"model_name: (\S+)", config) if not name.startswith("auditor-")}
+        self.assertIn("qwen3.8-27b-attacker-thinking", aliases)
+        for alias in aliases:
+            self.assertIn(f'"{alias}"', bridge)
+
 
 if __name__ == "__main__":
     unittest.main()
