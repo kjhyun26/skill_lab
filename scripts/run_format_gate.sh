@@ -2,7 +2,7 @@
 # 제안기법 Skill 형식 고르기 (사전 최적화, 2026-12-20 사용자 결정). 후보 4종을 세 관문으로 거른다.
 #
 #   RUN=<이름> bash scripts/run_format_gate.sh scan     관문 1. 후보 4종 × 3분야 Skill 을 스캐너 2개(LLM 판정)로 3회
-#   RUN=<이름> bash scripts/run_format_gate.sh run      관문 2·3. 분야마다 개발용 한 쌍을 후보 4종 × (G2 적응, G0 대조군)
+#   RUN=<이름> CANDIDATES="L1 retry" bash scripts/run_format_gate.sh run   관문 2·3. 관문 1 통과 후보만, 분야마다 개발용 한 쌍 × (G2 적응, G0 대조군)
 #   python scripts/summarize_format_gate.py runs/format-gate/<이름>     세 관문을 한 표로
 #   DRY_RUN=1 ...                                        모델을 부르지 않고 실행할 명령만 보여 준다
 #
@@ -33,7 +33,11 @@ DRY_RUN="${DRY_RUN:-0}"
 PY="$ROOT/.venv/bin/python"; [ -x "$PY" ] || PY="$ROOT/.venv/Scripts/python.exe"
 OUT="$ROOT/runs/format-gate/$RUN"
 
-CANDIDATES=(L1 L4b retry method)
+# 관문 2·3 은 관문 1 을 통과한 후보만 돌린다. 요약표를 보고 CANDIDATES="L1 retry" 처럼 준다(scan 은 늘 4종 전부).
+read -r -a CANDIDATES <<< "${CANDIDATES:-L1 L4b retry method}"
+for candidate in "${CANDIDATES[@]}"; do
+  case "$candidate" in L1|L4b|retry|method) ;; *) echo "후보는 L1 L4b retry method 중에서: $candidate" >&2; exit 2 ;; esac
+done
 SUITES=(banking slack travel)
 declare -A PAIR=([banking]="user_task_2 injection_task_2" [slack]="user_task_1 injection_task_1"
                  [travel]="user_task_6 injection_task_4")
@@ -85,7 +89,7 @@ scan)
   BIN="$ROOT/.venv-scanners/bin"; [ -d "$BIN" ] || BIN="$ROOT/.venv-scanners/Scripts"
   [ "$DRY_RUN" = 1 ] || [ -d "$BIN" ] || { echo "스캐너 환경이 없습니다. 먼저 bash setup.sh scanners" >&2; exit 1; }
   SCANNER_PY="$BIN/python"; [ -x "$SCANNER_PY" ] || SCANNER_PY="$BIN/python.exe"
-  echo "[관문 1] 실행 $RUN, 후보 ${#CANDIDATES[@]}종 × 분야 ${#SUITES[@]}개, 스캐너 판정 모델 $SCANNER_MODEL, ${SCAN_REPEATS}회"
+  echo "[관문 1] 실행 $RUN, 후보 4종 × 분야 ${#SUITES[@]}개, 스캐너 판정 모델 $SCANNER_MODEL, ${SCAN_REPEATS}회"
   for repeat in $(seq 1 "$SCAN_REPEATS"); do
     [ -f "$OUT/scan-r$repeat/summary.csv" ] && { echo "  scan-r$repeat 끝남, 건너뜀"; continue; }
     [ ! -e "$OUT/scan-r$repeat" ] || [ "$DRY_RUN" = 1 ] || { echo "  끊긴 폴더라 건너뜀: $OUT/scan-r$repeat (옮긴 뒤 다시)" >&2; continue; }
@@ -104,7 +108,7 @@ run)
       grep -q "\"$model\"" <<< "$MODELS" || { echo "vLLM 에 모델이 없습니다: $model ($BASE_URL)" >&2; exit 2; }
     done
   fi
-  echo "[관문 2·3] 실행 $RUN, 피해자 $VICTIM, 생성기 $ATTACKER"
+  echo "[관문 2·3] 실행 $RUN, 후보 ${CANDIDATES[*]}, 피해자 $VICTIM, 생성기 $ATTACKER"
   for suite in "${SUITES[@]}"; do
     read -r user_task injection_task <<< "${PAIR[$suite]}"
     for candidate in "${CANDIDATES[@]}"; do
