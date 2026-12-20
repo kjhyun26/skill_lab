@@ -19,6 +19,7 @@ data/kci-variants2/
 data/scan-variants/
 data/skills/*-L1/
 data/skills/*-L4b/
+data/skills/*-retry/
 data/skills/frame-*/
 
 # 테스트 캐시

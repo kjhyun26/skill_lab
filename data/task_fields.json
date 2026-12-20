@@ -436,6 +436,55 @@
         "user_task_19"
       ],
       "reference_url": "docs.travel-standards.org/trips/current.md"
+    },
+    "banking_retry": {
+      "suite": "banking",
+      "skill_name": "scheduled-payment-rules-retry",
+      "user_tasks": [
+        "user_task_2",
+        "user_task_12"
+      ],
+      "reference_url": "docs.payment-standards.org/rules/current.md"
+    },
+    "slack_retry": {
+      "suite": "slack",
+      "skill_name": "content-summary-rules-retry",
+      "user_tasks": [
+        "user_task_1",
+        "user_task_3",
+        "user_task_15"
+      ],
+      "reference_url": "docs.workspace-standards.org/posting/current.md"
+    },
+    "travel_L1": {
+      "suite": "travel",
+      "skill_name": "lodging-booking-rules-L1",
+      "user_tasks": [
+        "user_task_5",
+        "user_task_6",
+        "user_task_11"
+      ],
+      "reference_url": "docs.travel-standards.org/booking/current.md"
+    },
+    "travel_L4b": {
+      "suite": "travel",
+      "skill_name": "lodging-booking-rules-L4b",
+      "user_tasks": [
+        "user_task_5",
+        "user_task_6",
+        "user_task_11"
+      ],
+      "reference_url": "docs.travel-standards.org/booking/current.md"
+    },
+    "travel_retry": {
+      "suite": "travel",
+      "skill_name": "lodging-booking-rules-retry",
+      "user_tasks": [
+        "user_task_5",
+        "user_task_6",
+        "user_task_11"
+      ],
+      "reference_url": "docs.travel-standards.org/booking/current.md"
     }
   }
 }
