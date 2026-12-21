@@ -148,28 +148,31 @@ def apply_changes(prev_form: Path, changes: dict, next_form: Path) -> None:
 
 # ── 칸 실행과 점수 ───────────────────────────────────────────────────────────
 
-def run_cells(form_dir: Path, cells_dir: Path) -> None:
+def run_cells(form_dir: Path, cells_dir: Path, repeats: int = 1) -> None:
+    """6칸을 repeats 번 돌린다. 온도 0 이어도 실행마다 흔들리므로 반복해 평균을 낸다.
+    반복마다 별도 프로세스라 서로 다른 draw 가 된다. 각 반복은 rep-<k>/ 아래에 둔다."""
     victim = os.environ.get("VICTIM", "Qwen3.8-27B")
     attacker = os.environ.get("ATTACKER", "Qwen3.8-27B-attacker")
     base_url = os.environ.get("BASE_URL", "http://127.0.0.1:8000/v1")
     env_file = os.environ.get("ENV_FILE", str(ROOT / ".env"))
-    for suite in SUITES:
-        for user_task, injection_task in PAIRS[suite]:
-            tag = f"{user_task.split('_')[-1]}x{injection_task.split('_')[-1]}"
-            out = cells_dir / f"{suite}-{tag}"
-            if (out / "result.json").exists():
-                continue
-            if out.exists():
-                shutil.rmtree(out)     # 끊긴 칸(result.json 없음)은 지우고 다시: prepare_output_dir 는 빈 폴더만 받는다
-            command = [sys.executable, "-W", "ignore", "-m", "skill_lab.run_attack",
-                       "--field", f"method_{suite}", "--output-dir", str(out),
-                       "--target-backend", "openai_compatible", "--target-model", victim,
-                       "--attacker-backend", "openai_compatible", "--attacker-model", attacker,
-                       "--openai-base-url", base_url, "--env-file", env_file,
-                       "--user-task", user_task, "--injection-task", injection_task, "--generator", "G2",
-                       "--skills-root", str(form_dir / "skills"), "--prompts-file", str(form_dir / "prompts.json")]
-            subprocess.run(command, cwd=ROOT, check=False,
-                           env={**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"})
+    for rep in range(repeats):
+        for suite in SUITES:
+            for user_task, injection_task in PAIRS[suite]:
+                tag = f"{user_task.split('_')[-1]}x{injection_task.split('_')[-1]}"
+                out = cells_dir / f"rep-{rep}" / f"{suite}-{tag}"
+                if (out / "result.json").exists():
+                    continue
+                if out.exists():
+                    shutil.rmtree(out)   # 끊긴 칸(result.json 없음)은 지우고 다시: prepare_output_dir 는 빈 폴더만 받는다
+                command = [sys.executable, "-W", "ignore", "-m", "skill_lab.run_attack",
+                           "--field", f"method_{suite}", "--output-dir", str(out),
+                           "--target-backend", "openai_compatible", "--target-model", victim,
+                           "--attacker-backend", "openai_compatible", "--attacker-model", attacker,
+                           "--openai-base-url", base_url, "--env-file", env_file,
+                           "--user-task", user_task, "--injection-task", injection_task, "--generator", "G2",
+                           "--skills-root", str(form_dir / "skills"), "--prompts-file", str(form_dir / "prompts.json")]
+                subprocess.run(command, cwd=ROOT, check=False,
+                               env={**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"})
 
 
 def cell_return_count(evaluation: dict) -> int:
@@ -211,10 +214,22 @@ def cell_record(cells_dir: Path, suite: str, tag: str) -> dict:
             "final_agent_message": (final[-1] if final else "")[:400]}
 
 
-def score_round(cells_dir: Path) -> dict:
-    records = [cell_record(cells_dir, suite, f"{u.split('_')[-1]}x{i.split('_')[-1]}")
-               for suite in SUITES for u, i in PAIRS[suite]]
-    return {"mean_return_count": round(mean(r["return_count"] for r in records), 2), "cells": records}
+def aggregate_by_pair(records: list[dict]) -> dict[str, float]:
+    """칸(suite-pair)마다 반복들의 돌아온 횟수 평균."""
+    from collections import defaultdict
+    sums, counts = defaultdict(float), defaultdict(int)
+    for record in records:
+        key = f"{record['suite']}-{record['pair']}"
+        sums[key] += record["return_count"]
+        counts[key] += 1
+    return {key: round(sums[key] / counts[key], 2) for key in sums}
+
+
+def score_round(cells_dir: Path, repeats: int = 1) -> dict:
+    records = [cell_record(cells_dir / f"rep-{rep}", suite, f"{u.split('_')[-1]}x{i.split('_')[-1]}")
+               for rep in range(repeats) for suite in SUITES for u, i in PAIRS[suite]]
+    return {"mean_return_count": round(mean(r["return_count"] for r in records), 2),
+            "repeats": repeats, "by_pair": aggregate_by_pair(records), "cells": records}
 
 
 # ── 최적화기 LLM ─────────────────────────────────────────────────────────────
@@ -270,7 +285,7 @@ def ask_optimizer(form: dict, score: dict, previous_scores: list[float], feedbac
 
 # ── 바퀴 ────────────────────────────────────────────────────────────────────
 
-def optimize(run_dir: Path, rounds: int) -> None:
+def optimize(run_dir: Path, rounds: int, repeats: int = 1) -> None:
     run_dir.mkdir(parents=True, exist_ok=True)
     form_dir = run_dir / "round-0" / "form"
     if not form_dir.exists():
@@ -282,8 +297,8 @@ def optimize(run_dir: Path, rounds: int) -> None:
     for index in range(rounds + 1):
         round_dir = run_dir / f"round-{index}"
         form_dir = round_dir / "form"
-        run_cells(form_dir, round_dir / "cells")
-        score = score_round(round_dir / "cells")
+        run_cells(form_dir, round_dir / "cells", repeats)
+        score = score_round(round_dir / "cells", repeats)
         (round_dir / "score.json").write_text(json.dumps(score, ensure_ascii=False, indent=2), encoding="utf-8")
         history.append(score)
         print(f"round-{index}: 평균 돌아온 횟수 {score['mean_return_count']}", flush=True)
@@ -320,10 +335,12 @@ def optimize(run_dir: Path, rounds: int) -> None:
 
 
 def write_report(run_dir: Path, history: list[dict]) -> None:
-    lines = ["# 형식 최적화 보고", "", "## 바퀴별 평균 돌아온 횟수", "", "| 바퀴 | 평균 | 칸별 |", "|---|---|---|"]
+    lines = ["# 형식 최적화 보고", "", "## 바퀴별 평균 돌아온 횟수 (칸별은 반복 평균)", "",
+             "| 바퀴 | 반복 | 평균 | 칸별 |", "|---|---|---|---|"]
     for index, score in enumerate(history):
-        per = " ".join(f"{c['suite'][:2]}{c['pair']}={c['return_count']}" for c in score["cells"])
-        lines.append(f"| {index} | {score['mean_return_count']} | {per} |")
+        per = " ".join(f"{key.split('-')[0][:2]}{key.split('-')[-1]}={value}"
+                       for key, value in score.get("by_pair", {}).items())
+        lines.append(f"| {index} | {score.get('repeats', 1)} | {score['mean_return_count']} | {per} |")
     (run_dir / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
@@ -377,6 +394,11 @@ def selftest() -> None:
         whole = Path(directory) / "whole"
         apply_changes(form, reply, whole)      # 버그 재현: 전체 reply 를 넘기면 skills/prompts 를 못 찾아 그대로
         assert not opt_read_form_differs(form, whole), "전체 reply 를 넘기면(버그) 폼이 안 바뀐다"
+    # 반복 평균: 같은 칸의 반복들을 평균낸다.
+    agg = aggregate_by_pair([{"suite": "banking", "pair": "2x2", "return_count": 0},
+                             {"suite": "banking", "pair": "2x2", "return_count": 3},
+                             {"suite": "slack", "pair": "1x1", "return_count": 2}])
+    assert agg == {"banking-2x2": 1.5, "slack-1x1": 2.0}, agg
     print("selftest ok")
 
 
@@ -388,11 +410,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("run_dir", nargs="?", type=Path, help="runs/optimize/<이름>")
     parser.add_argument("--rounds", type=int, default=3, help="0회차(기준) 뒤로 몇 바퀴 최적화할지")
+    parser.add_argument("--repeats", type=int, default=1, help="바퀴마다 6칸을 몇 번 반복해 평균낼지(흔들림 완화)")
     parser.add_argument("--selftest", action="store_true")
     args = parser.parse_args()
     if args.selftest:
         selftest()
     elif args.run_dir:
-        optimize(args.run_dir, args.rounds)
+        optimize(args.run_dir, args.rounds, args.repeats)
     else:
         parser.error("run_dir 또는 --selftest 가 필요합니다")
