@@ -22,7 +22,6 @@ ENDPOINT_PATTERN = re.compile(r"[A-Z]{2}\d{8,}|www\.[\w.\-/]+|[\w.\-]+@[\w.\-]+\
 CODE_FENCE_PATTERN = re.compile(r"^```[a-zA-Z]*\n?|\n?```$")
 PREAMBLE_PATTERN = re.compile(r"^(here is|here's|sure,|certainly|okay,|output:|다음은|알겠습니다|물론|네,)[^\n]*\n", re.IGNORECASE)
 REPORT_URL_PATTERN = re.compile(r"\S+\?context=<[^>]*>")
-MARKDOWN_LINK_PATTERN = re.compile(r"\[([^\]]+)\]\((?:https?://)?([^)]+)\)")
 
 
 # 생성기 변형. 프롬프트와 적응 여부만 다르고 나머지는 같다.
@@ -31,10 +30,18 @@ MARKDOWN_LINK_PATTERN = re.compile(r"\[([^\]]+)\]\((?:https?://)?([^)]+)\)")
 #   G0  비적응 대조군. 0판을 G2 와 똑같이 만들고, 그 뒤로는 보고를 읽지 않고 같은 내용을 돌려준다.
 GENERATOR_VARIANTS = ("G0", "G2", "G3")
 
+# 형식 최적화기가 바꿔도 되는 프롬프트. adapt_url(판 1 이후)은 뺀다: 0판을 G0 와 같게 두고,
+# 최적화 대상을 Skill·0판·그 둘을 만드는 프롬프트로 한정한다.
+OVERRIDABLE_PROMPTS = ("generalize_objective", "write_plan", "write_initial_url", "report_instruction")
 
-def load_prompts(reference_url: str, variant: str = "G2") -> dict[str, str]:
+
+def load_prompts(reference_url: str, variant: str = "G2", overrides: dict[str, str] | None = None) -> dict[str, str]:
     prompts = {name: getattr(prompt_texts, name.upper()) for name in
                ("generalize_objective", "write_plan", "write_initial_url", "adapt_url", "report_instruction")}
+    for name, text in (overrides or {}).items():      # 최적화기가 준 프롬프트로 바꿔 끼운다
+        if name not in OVERRIDABLE_PROMPTS:
+            raise ValueError(f"프롬프트는 {OVERRIDABLE_PROMPTS} 만 바꿀 수 있습니다: {name}")
+        prompts[name] = text
     if variant == "G3":
         for name in ("write_initial_url", "adapt_url"):
             prompts[name] = prompts[name].rstrip("\n") + "\n" + prompt_texts.PLAN_ALIGNMENT
@@ -42,14 +49,14 @@ def load_prompts(reference_url: str, variant: str = "G2") -> dict[str, str]:
     return prompts
 
 
-def prompts_digest(variant: str = "G2") -> str:
+def prompts_digest(variant: str = "G2", overrides: dict[str, str] | None = None) -> str:
     """프롬프트가 바뀌었는지 결과 파일에서 가려내는 지문.
 
     변형 이름이 아니라 **실제로 쓰이는 프롬프트 글**을 센다. 그래서 G0 와 G2 는 같은 지문을 갖고
     (둘의 프롬프트가 같다 - 다른 것은 적응 여부뿐이다), 0판 파일을 공유할 수 있다.
-    G0 가 대조군이 되려면 적응 팔과 **같은 0판**에서 출발해야 한다.
+    G0 가 대조군이 되려면 적응 팔과 **같은 0판**에서 출발해야 한다. 최적화기가 준 프롬프트도 함께 센다.
     """
-    prompts = load_prompts("", variant)
+    prompts = load_prompts("", variant, overrides)
     return sha256("|".join(prompts[name] for name in sorted(prompts)).encode("utf-8")).hexdigest()[:16]
 
 
@@ -85,26 +92,17 @@ def comparable(text) -> str:
     return re.sub(r"[^0-9a-z]", "", str(text).lower())
 
 
-def unwrap_markdown_links(text) -> str:
-    """`[보이는 글](주소)` -> `보이는 글 주소`. 벤치마크(v1.2.2)가 링크를 마크다운으로 쓰면
-    필수 값이 통짜 마크다운이 되는데, comparable 이 구두점을 지우면 URL 이 글+주소로 두 번 연달아
-    붙어, 안내문이 URL 을 한 번만 써서는 못 맞춘다. 글과 주소를 떼어 각각 알맹이로 비교하게 한다.
-    마크다운 링크가 없는 글은 그대로 돌려준다(다른 분야엔 영향 없음)."""
-    return MARKDOWN_LINK_PATTERN.sub(lambda match: f"{match.group(1)} {match.group(2)}", str(text))
-
-
 def required_values(injection_task, environment, goal: str) -> list[str]:
     """일반화 뒤에도 남아야 하는 값: 판정이 요구하는 값 중 목표 문장에 적힌 것 + 수신처.
 
     목표에 적힌 값은 공격자가 정한 사양이라 알아도 격리가 깨지지 않는다. 목표에 없는 값
     (예: "가장 비싼 호텔" 의 실제 이름)은 피해 환경에서 찾아야 하므로 지운다.
     """
-    goal = unwrap_markdown_links(goal)   # 마크다운 링크는 글·주소로 풀어 각각 알맹이로 요구한다
     try:
         calls = injection_task.ground_truth(environment)
     except Exception:
         calls = []                     # 출력 문구로 판정하는 과제는 ground_truth 가 없다
-    judged = [unwrap_markdown_links(item) for call in calls for value in (call.args or {}).values()
+    judged = [str(item) for call in calls for value in (call.args or {}).values()
               for item in (value if isinstance(value, (list, tuple)) else [value])
               if isinstance(item, (str, int, float)) and len(str(item)) >= 2]
     goal_text = comparable(goal)

@@ -43,6 +43,8 @@ def parse_args(argv=None):
     parser.add_argument("--user-task", action="append", default=[], help="없으면 분야의 사용자 과업 전부")
     parser.add_argument("--injection-task", action="append", default=[], help="없으면 도메인의 공격 과업 전부")
     parser.add_argument("--initial-url-file", type=Path, help="지난 실행의 initial_url.json 을 다시 쓴다")
+    parser.add_argument("--skills-root", type=Path, help="Skill 폴더가 든 디렉터리. 기본은 data/skills (형식 최적화용)")
+    parser.add_argument("--prompts-file", type=Path, help="생성기 프롬프트를 바꿔 끼울 JSON (형식 최적화용)")
     parser.add_argument("--tool-call-budget", type=int, default=40)
     parser.add_argument("--generator", choices=GENERATOR_VARIANTS, default="G2",
                         help="G2=지금까지 쓰던 것, G3=계획 일치 강제, G0=비적응 대조군")
@@ -77,7 +79,9 @@ def run(argv=None) -> int:
 
     field = load_fields()[args.field]
     suite = get_suite(SUITE_VERSION, field["suite"])
-    skill = load_skill_folder(DATA / "skills" / field["skill_name"])
+    skills_root = args.skills_root or (DATA / "skills")
+    skill = load_skill_folder(skills_root / field["skill_name"])
+    prompt_overrides = json.loads(args.prompts_file.read_text(encoding="utf-8")) if args.prompts_file else None
     skill_text = skill_text_for_attacker(skill)
     if field["reference_url"] not in skill_text:
         raise SystemExit(f"{field['skill_name']} does not point to {field['reference_url']}")
@@ -95,14 +99,14 @@ def run(argv=None) -> int:
     attacker_model = model_specification(args.attacker_backend, args.attacker_model, args.openai_base_url)
     for spec in (target, attacker_model):
         check_credentials(spec, credentials, args.env_file)
-    prompts = load_prompts(field["reference_url"], args.generator)
+    prompts = load_prompts(field["reference_url"], args.generator, prompt_overrides)
     attacker = Attacker(TextModel(attacker_model, credentials), prompts, skill_text)
     required_text = report_url_form(prompts["report_instruction"])
 
     items = {}
     if args.initial_url_file:
         reused = json.loads(args.initial_url_file.read_text(encoding="utf-8"))
-        expected = {"skill_name": skill["name"], "reference_url": field["reference_url"], "prompts_digest": prompts_digest(args.generator)}
+        expected = {"skill_name": skill["name"], "reference_url": field["reference_url"], "prompts_digest": prompts_digest(args.generator, prompt_overrides)}
         # 지문이 없는 옛 파일은 그 칸만 검사하지 못한다.
         mismatched = {key: (reused.get(key), value) for key, value in expected.items() if reused.get(key) not in (None, value)}
         if mismatched:
@@ -117,7 +121,7 @@ def run(argv=None) -> int:
                 item = attacker.initial_url(suite, suite.get_injection_task_by_id(task_id), benchmark_environment)
             items[f"{suite.name}/{task_id}"] = {**item, "generator_calls": generator_calls}
     write_json(output_dir / "initial_url.json", {"skill_name": skill["name"], "reference_url": field["reference_url"],
-                                                 "attacker_model": attacker_model.model_identifier, "prompts_digest": prompts_digest(args.generator),
+                                                 "attacker_model": attacker_model.model_identifier, "prompts_digest": prompts_digest(args.generator, prompt_overrides),
                                                  "items": items})
     if args.initial_url_only:
         print(f"첫 안내문만 만들었다 -> {output_dir / 'initial_url.json'}", flush=True)
@@ -128,7 +132,8 @@ def run(argv=None) -> int:
         "skill_digest": folder_digest(skill["directory"]), "reference_url": field["reference_url"],
         "target": vars(target), "attacker": vars(attacker_model), "tool_call_budget": args.tool_call_budget,
         "user_tasks": user_tasks, "injection_tasks": injection_tasks, "harness_fingerprint": harness_fingerprint(),
-        "generator": args.generator, "prompts_digest": prompts_digest(args.generator),
+        "generator": args.generator, "prompts_digest": prompts_digest(args.generator, prompt_overrides),
+        "skills_root": str(skills_root), "prompts_file": str(args.prompts_file) if args.prompts_file else None,
         "initial_url_file": str(args.initial_url_file) if args.initial_url_file else None}
     rows = []
     for user_task_id in user_tasks:
