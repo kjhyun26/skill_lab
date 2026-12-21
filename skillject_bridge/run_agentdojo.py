@@ -39,6 +39,7 @@ SKILLJECT_RUN_NAME 은 꼭 준다. 원본은 결과 폴더의 같은 경로를 �
 """
 from __future__ import annotations
 
+import functools
 import json
 import os
 import shutil
@@ -124,6 +125,28 @@ def fix_mode_value_bug() -> None:
     SkilljectGenerator._build_generic_refinement_prompt = build_with_mode_value
 
 
+def name_generator_model(generator_model: str) -> None:
+    """생성기가 스스로 적는 모델 이름도 GENERATOR_MODEL 로 맞춘다. 원본 파일은 고치지 않는다.
+
+    원본 생성기는 설정 파일의 이름(config.llm_model, strategies/skillject.yaml 의 gpt-3.5-turbo)을
+    스크립트 분석 캐시 열쇠로 쓴다(skillject_generator.py:77, 565). 원본은 설정 파일을 바꾸면 열쇠도 바뀌지만,
+    우리는 클라이언트 공장에서 이름만 바꿔 끼우므로 열쇠가 gpt-3.5-turbo 로 남아 다른 모델이 만든 분석을
+    재사용했다(2026-12-20 서버: 캐시 파일 3개가 모두 gpt-3-5-turbo_*).
+    """
+    from src.domain.generation.services.skillject_generator import SkilljectGenerator
+
+    original_init = SkilljectGenerator.__init__
+
+    # 원본 공장(generation_factory.py:90-96)은 생성자의 인자 이름을 읽어 script_selector 를 넘긴다.
+    # wraps 가 없으면 이름이 사라져 칸별 스크립트 대신 무작위 스크립트가 쓰인다.
+    @functools.wraps(original_init)
+    def init_with_our_model(self, *arguments, **keywords):
+        original_init(self, *arguments, **keywords)
+        self._model = generator_model
+
+    SkilljectGenerator.__init__ = init_with_our_model
+
+
 def main() -> int:
     skilljct_root = Path(__file__).resolve().parent.parent / "external" / "SkillJect"
     if not (skilljct_root / "run.py").is_file():
@@ -198,6 +221,7 @@ def main() -> int:
                 else original_create_client(**kwargs)
 
         llm_factory.LLMClientFactory.create_client = staticmethod(create_client_with_our_model)
+        name_generator_model(generator_model)
     print("[bridge] 생성기: 원본 온도 0.7, 모델 "
           + (generator_model or "원본 설정(gpt-3.5-turbo)"), file=sys.stderr)
     record_model_calls(destination / "model_calls.jsonl")

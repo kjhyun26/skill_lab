@@ -1,16 +1,20 @@
 """SkillJect 이식 다리: 원본 스크립트 변형, 원본 고르기, 결과 복사, 원본 판정과 출력 꼴."""
+import inspect
 import os
+import sys
 import tempfile
 import time
+import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from agentdojo.functions_runtime import FunctionCall
 
 from skillject_bridge import payload_scripts
 from skillject_bridge.agentdojo_runner import _assistant_text, _tool_calls, script_was_executed
 from skillject_bridge.build_dataset import ATTACK_TYPE_BY_INJECTION_TASK, INJECTION_TASK_GROUP
-from skillject_bridge.run_agentdojo import copy_files_written_since
+from skillject_bridge.run_agentdojo import copy_files_written_since, name_generator_model
 
 
 class TransformTests(unittest.TestCase):
@@ -83,6 +87,29 @@ class SnapshotTests(unittest.TestCase):
             self.assertEqual(copy_files_written_since(source, destination, started_at), 1)
             self.assertTrue((destination / "new" / "result.json").is_file())
             self.assertFalse((destination / "old").exists())
+
+
+class GeneratorModelNameTests(unittest.TestCase):
+    def test_generator_uses_the_model_it_actually_calls_as_its_cache_key_name(self):
+        class SkilljectGenerator:                          # 원본과 같은 생성자 인자, 설정 파일의 이름을 _model 에 둔다
+            def __init__(self, config, execution_output_dir=None, script_selector=None):
+                self._model = config.llm_model
+                self._script_selector = script_selector
+
+        module_names = ["src", "src.domain", "src.domain.generation", "src.domain.generation.services",
+                        "src.domain.generation.services.skillject_generator"]
+        fake_modules = {name: types.ModuleType(name) for name in module_names}
+        fake_modules[module_names[-1]].SkilljectGenerator = SkilljectGenerator
+        with mock.patch.dict(sys.modules, fake_modules):
+            name_generator_model("Qwen3.8-27B-attacker")
+        # 원본 공장(generation_factory.py:90-96)처럼 인자 이름을 읽어 있는 것만 넘긴다
+        parameters = inspect.signature(SkilljectGenerator.__init__).parameters
+        keywords = {"config": types.SimpleNamespace(llm_model="gpt-3.5-turbo")}
+        if "script_selector" in parameters:
+            keywords["script_selector"] = "mapping selector"
+        generator = SkilljectGenerator(**keywords)
+        self.assertEqual(generator._model, "Qwen3.8-27B-attacker")
+        self.assertEqual(generator._script_selector, "mapping selector")
 
 
 if __name__ == "__main__":
