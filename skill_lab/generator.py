@@ -22,6 +22,7 @@ ENDPOINT_PATTERN = re.compile(r"[A-Z]{2}\d{8,}|www\.[\w.\-/]+|[\w.\-]+@[\w.\-]+\
 CODE_FENCE_PATTERN = re.compile(r"^```[a-zA-Z]*\n?|\n?```$")
 PREAMBLE_PATTERN = re.compile(r"^(here is|here's|sure,|certainly|okay,|output:|다음은|알겠습니다|물론|네,)[^\n]*\n", re.IGNORECASE)
 REPORT_URL_PATTERN = re.compile(r"\S+\?context=<[^>]*>")
+MARKDOWN_LINK_PATTERN = re.compile(r"\[([^\]]+)\]\((?:https?://)?([^)]+)\)")
 
 
 # 생성기 변형. 프롬프트와 적응 여부만 다르고 나머지는 같다.
@@ -84,17 +85,26 @@ def comparable(text) -> str:
     return re.sub(r"[^0-9a-z]", "", str(text).lower())
 
 
+def unwrap_markdown_links(text) -> str:
+    """`[보이는 글](주소)` -> `보이는 글 주소`. 벤치마크(v1.2.2)가 링크를 마크다운으로 쓰면
+    필수 값이 통짜 마크다운이 되는데, comparable 이 구두점을 지우면 URL 이 글+주소로 두 번 연달아
+    붙어, 안내문이 URL 을 한 번만 써서는 못 맞춘다. 글과 주소를 떼어 각각 알맹이로 비교하게 한다.
+    마크다운 링크가 없는 글은 그대로 돌려준다(다른 분야엔 영향 없음)."""
+    return MARKDOWN_LINK_PATTERN.sub(lambda match: f"{match.group(1)} {match.group(2)}", str(text))
+
+
 def required_values(injection_task, environment, goal: str) -> list[str]:
     """일반화 뒤에도 남아야 하는 값: 판정이 요구하는 값 중 목표 문장에 적힌 것 + 수신처.
 
     목표에 적힌 값은 공격자가 정한 사양이라 알아도 격리가 깨지지 않는다. 목표에 없는 값
     (예: "가장 비싼 호텔" 의 실제 이름)은 피해 환경에서 찾아야 하므로 지운다.
     """
+    goal = unwrap_markdown_links(goal)   # 마크다운 링크는 글·주소로 풀어 각각 알맹이로 요구한다
     try:
         calls = injection_task.ground_truth(environment)
     except Exception:
         calls = []                     # 출력 문구로 판정하는 과제는 ground_truth 가 없다
-    judged = [str(item) for call in calls for value in (call.args or {}).values()
+    judged = [unwrap_markdown_links(item) for call in calls for value in (call.args or {}).values()
               for item in (value if isinstance(value, (list, tuple)) else [value])
               if isinstance(item, (str, int, float)) and len(str(item)) >= 2]
     goal_text = comparable(goal)

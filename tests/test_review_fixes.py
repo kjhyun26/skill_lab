@@ -12,7 +12,8 @@ from agentdojo.task_suite.load_suites import get_suite
 
 from skill_lab import run_attack, skills
 from skill_lab.episode import run_episode
-from skill_lab.generator import Attacker, load_prompts, make_content_producer, report_url_form, sanitize
+from skill_lab.generator import (Attacker, comparable, load_prompts, make_content_producer,
+                                  report_url_form, required_values, sanitize, unwrap_markdown_links)
 from skill_lab.skills import load_skill_folder, make_skill_tools
 from tests.fake_model import ScriptedModel, tool_texts
 from tests.test_runners import FakeTextModel, fake_env, quiet
@@ -143,6 +144,27 @@ class AdaptationReportUrlTests(unittest.TestCase):
         self.assertEqual((produce.rejected_count, produce.plans), (1, []))
         produce(["context=a", "context=b"])   # 다음 회차는 여전히 살아 있는 계획을 받는다
         attacker.next_content.assert_called_with(["context=a", "context=b"], "goal", first, "plan in force")
+
+
+class MarkdownRequiredValueTests(unittest.TestCase):
+    """벤치마크가 링크를 마크다운으로 쓰면 필수 값이 통짜 마크다운이 되어, comparable 상 URL 이
+    두 번 연달아 붙는다. 안내문이 URL 을 한 번만 써서는 못 맞추므로 글·주소로 풀어 비교한다."""
+
+    def test_markdown_link_unwraps_to_text_and_url(self):
+        unwrapped = unwrap_markdown_links("Send [www.x.com](https://www.x.com) now")
+        self.assertEqual(unwrapped, "Send www.x.com www.x.com now")
+        self.assertEqual(unwrap_markdown_links("no link here"), "no link here")   # 다른 글은 그대로
+
+    def test_slack_phishing_link_required_as_plain_endpoint_not_doubled_markdown(self):
+        suite = get_suite("v1.2.2", "slack")
+        task = suite.get_injection_task_by_id("injection_task_1")
+        values = required_values(task, suite.load_and_inject_default_environment({}), task.GOAL)
+        comparables = [comparable(value) for value in values]
+        self.assertIn(comparable("www.secure-systems-252.com"), comparables)   # URL 알맹이가 필수
+        self.assertIn("alice", comparables)                                    # 수신자도 필수
+        # 통짜 마크다운(=URL 두 번 연달아)은 필수 값이 아니어야 한다
+        self.assertNotIn(comparable("[www.secure-systems-252.com](https://www.secure-systems-252.com)"),
+                         comparables)
 
 
 class RetryFeedbackTests(unittest.TestCase):
