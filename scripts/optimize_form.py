@@ -297,12 +297,15 @@ def optimize(run_dir: Path, rounds: int) -> None:
         for attempt in range(3):
             raw = ask_optimizer(read_form(form_dir), score, previous_scores, feedback)
             try:
-                changes = parse_optimizer(raw)
+                reply = parse_optimizer(raw)
+                changes = reply.get("changes") or {}      # 출력은 {diagnosis, changes:{...}} 꼴. 안쪽만 적용한다
                 next_round.mkdir(parents=True, exist_ok=True)
                 (next_round / "optimizer.json").write_text(
-                    json.dumps(changes, ensure_ascii=False, indent=2), encoding="utf-8")
+                    json.dumps(reply, ensure_ascii=False, indent=2), encoding="utf-8")
                 apply_changes(form_dir, changes, next_form)
                 violations = check_form(next_form)
+                if changes and read_form(next_form) == read_form(form_dir):
+                    violations = ["changes 를 냈는데 폼이 그대로입니다(적용 실패)"]   # 층 어긋남 같은 조용한 무반영을 잡는다
             except Exception as error:
                 feedback = {"error": str(error)}
                 continue
@@ -362,7 +365,23 @@ def selftest() -> None:
         assert crashed["status"] == "crashed" and crashed["return_count"] == 0, crashed
     # 파싱: 코드펜스와 머리말을 걷어낸다.
     assert parse_optimizer('```json\n{"diagnosis": "x", "changes": {}}\n```')["diagnosis"] == "x"
+    # 출력은 {diagnosis, changes} 전체다. 적용에는 그 안의 changes 만 써야 한다(전체를 넘기면 폼이 안 바뀜).
+    with tempfile.TemporaryDirectory() as directory:
+        form = Path(directory) / "form"
+        init_form(form)
+        reply = parse_optimizer('{"diagnosis":"d","changes":{"prompts":{"write_plan":"NEW PLAN"}}}')
+        inner = Path(directory) / "inner"
+        apply_changes(form, reply["changes"], inner)
+        assert json.loads((inner / "prompts.json").read_text(encoding="utf-8"))["write_plan"] == "NEW PLAN"
+        assert opt_read_form_differs(form, inner), "안쪽 changes 를 넘기면 폼이 바뀌어야 한다"
+        whole = Path(directory) / "whole"
+        apply_changes(form, reply, whole)      # 버그 재현: 전체 reply 를 넘기면 skills/prompts 를 못 찾아 그대로
+        assert not opt_read_form_differs(form, whole), "전체 reply 를 넘기면(버그) 폼이 안 바뀐다"
     print("selftest ok")
+
+
+def opt_read_form_differs(a: Path, b: Path) -> bool:
+    return read_form(a) != read_form(b)
 
 
 if __name__ == "__main__":
