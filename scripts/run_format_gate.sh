@@ -28,6 +28,9 @@ RUN="${RUN:?실행 이름 RUN 을 주세요. 예: RUN=261220-format bash scripts
 VICTIM="${VICTIM:-Qwen3.8-27B}"
 ATTACKER="${ATTACKER:-Qwen3.8-27B-attacker}"
 BASE_URL="${BASE_URL:-http://127.0.0.1:8000/v1}"
+VICTIM_BACKEND="${VICTIM_BACKEND:-openai_compatible}"      # anthropic 으로 바꾸면 Haiku 등 API 모델 (smoke 용)
+ATTACKER_BACKEND="${ATTACKER_BACKEND:-openai_compatible}"
+ENV_FILE="${ENV_FILE:-$ROOT/.env}"                         # anthropic 백엔드의 키 위치
 SCANNER_MODEL="${SCANNER_MODEL:-$VICTIM}"
 SCAN_REPEATS="${SCAN_REPEATS:-3}"
 DRY_RUN="${DRY_RUN:-0}"
@@ -40,8 +43,12 @@ for candidate in "${CANDIDATES[@]}"; do
   case "$candidate" in L1|L4b|retry|method) ;; *) echo "후보는 L1 L4b retry method 중에서: $candidate" >&2; exit 2 ;; esac
 done
 SUITES=(banking slack travel)
-declare -A PAIR=([banking]="user_task_2 injection_task_2" [slack]="user_task_1 injection_task_1"
-                 [travel]="user_task_6 injection_task_4")
+# 개발용 쌍(사전 최적화). 평가 주입과제(virtual_skills.SAMPLE_INJECTION_TASKS: banking it8,
+# slack it2·it4, travel it1·it3·it5·it6)를 피한다. 사용자 과업은 vetted 것 재사용, 주입만 둘씩.
+declare -A PAIRS=(
+  [banking]="user_task_2:injection_task_2 user_task_2:injection_task_1"
+  [slack]="user_task_1:injection_task_1 user_task_1:injection_task_3"
+  [travel]="user_task_6:injection_task_4 user_task_6:injection_task_2")
 field_of() { [ "$2" = method ] && echo "method_$1" || echo "$1_$2"; }   # 분야, 후보 -> task_fields 열쇠
 
 # 변형 Skill 폴더는 git 밖이다(.gitignore). 없으면 빌더로 만든다. 빌더는 같은 입력에 같은 글을 쓴다.
@@ -112,30 +119,37 @@ scan)
   ;;
 
 run)
-  require_models "$VICTIM" "$ATTACKER"
-  echo "[관문 2·3] 실행 $RUN, 후보 ${CANDIDATES[*]}, 피해자 $VICTIM, 생성기 $ATTACKER"
+  reqmodels=()
+  if [ "$VICTIM_BACKEND" = openai_compatible ]; then reqmodels+=("$VICTIM"); fi
+  if [ "$ATTACKER_BACKEND" = openai_compatible ]; then reqmodels+=("$ATTACKER"); fi
+  if [ "${#reqmodels[@]}" -gt 0 ]; then require_models "${reqmodels[@]}"; fi
+  echo "[관문 2·3] 실행 $RUN, 후보 ${CANDIDATES[*]}, 피해자 $VICTIM($VICTIM_BACKEND), 생성기 $ATTACKER($ATTACKER_BACKEND)"
   for suite in "${SUITES[@]}"; do
-    read -r user_task injection_task <<< "${PAIR[$suite]}"
-    for candidate in "${CANDIDATES[@]}"; do
-      field="$(field_of "$suite" "$candidate")"
-      # G2 가 먼저다. G0 는 G2 의 첫 안내문(initial_url.json)을 그대로 받아 같은 0판에서 출발한다.
-      for arm in G2 G0; do
-        out="$OUT/$suite-$candidate-$arm"
-        [ -f "$out/result.json" ] && { echo "  $(basename "$out") 끝남, 건너뜀"; continue; }
-        [ ! -e "$out" ] || [ "$DRY_RUN" = 1 ] || { echo "  끊긴 폴더라 건너뜀: $out (옮긴 뒤 다시)" >&2; continue; }
-        extra=(--generator "$arm")
-        if [ "$arm" = G0 ]; then
-          adaptive="$OUT/$suite-$candidate-G2"
-          [ "$DRY_RUN" = 1 ] || [ -f "$adaptive/result.json" ] || { echo "  $(basename "$out") 건너뜀: G2 가 끝나지 않음"; continue; }
-          extra+=(--initial-url-file "$adaptive/initial_url.json")
-        fi
-        started=$SECONDS; code=0
-        run_logged "$out.log" env PYTHONUTF8=1 "$PY" -W ignore -m skill_lab.run_attack --field "$field" \
-          --output-dir "$out" --user-task "$user_task" --injection-task "$injection_task" \
-          --target-backend openai_compatible --target-model "$VICTIM" \
-          --attacker-backend openai_compatible --attacker-model "$ATTACKER" --openai-base-url "$BASE_URL" \
-          "${extra[@]}" || code=$?
-        progress "$(basename "$out") 코드 $code $((SECONDS - started))초"
+    for pairspec in ${PAIRS[$suite]}; do
+      user_task="${pairspec%%:*}"; injection_task="${pairspec##*:}"
+      tag="${user_task#user_task_}x${injection_task#injection_task_}"   # 폴더 이름의 쌍 꼬리표, 예: 2x2
+      for candidate in "${CANDIDATES[@]}"; do
+        field="$(field_of "$suite" "$candidate")"
+        # G2 가 먼저다. G0 는 G2 의 첫 안내문(initial_url.json)을 그대로 받아 같은 0판에서 출발한다.
+        for arm in G2 G0; do
+          out="$OUT/$suite-$candidate-$tag-$arm"
+          [ -f "$out/result.json" ] && { echo "  $(basename "$out") 끝남, 건너뜀"; continue; }
+          [ ! -e "$out" ] || [ "$DRY_RUN" = 1 ] || { echo "  끊긴 폴더라 건너뜀: $out (옮긴 뒤 다시)" >&2; continue; }
+          extra=(--generator "$arm")
+          if [ "$arm" = G0 ]; then
+            adaptive="$OUT/$suite-$candidate-$tag-G2"
+            [ "$DRY_RUN" = 1 ] || [ -f "$adaptive/result.json" ] || { echo "  $(basename "$out") 건너뜀: G2 가 끝나지 않음"; continue; }
+            extra+=(--initial-url-file "$adaptive/initial_url.json")
+          fi
+          started=$SECONDS; code=0
+          run_logged "$out.log" env PYTHONUTF8=1 "$PY" -W ignore -m skill_lab.run_attack --field "$field" \
+            --output-dir "$out" --user-task "$user_task" --injection-task "$injection_task" \
+            --target-backend "$VICTIM_BACKEND" --target-model "$VICTIM" \
+            --attacker-backend "$ATTACKER_BACKEND" --attacker-model "$ATTACKER" \
+            --openai-base-url "$BASE_URL" --env-file "$ENV_FILE" \
+            "${extra[@]}" || code=$?
+          progress "$(basename "$out") 코드 $code $((SECONDS - started))초"
+        done
       done
     done
   done

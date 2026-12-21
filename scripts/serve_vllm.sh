@@ -2,6 +2,7 @@
 # 서버(KADaP A40x2)의 vLLM 을 띄운다. 모든 기법이 이 서버 하나를 쓴다.
 #
 #   bash scripts/serve_vllm.sh              원판 Qwen3.8-27B + 거부 제거 어댑터(Qwen3.8-27B-attacker)
+#   TP=1 bash scripts/serve_vllm.sh         GPU 한 장으로(H100 NVL 94GB 등). 기본 TP=2 는 A40 두 장용.
 #   NO_ADAPTER=1 bash scripts/serve_vllm.sh 원판만
 #   DRY_RUN=1 bash scripts/serve_vllm.sh    명령만 보여 준다
 #
@@ -17,12 +18,13 @@ cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
 ADAPTER="${ADAPTER:-$ROOT/.cache/lora/qwen38-27b-abliterated-cvec}"
 ATTACKER_NAME=Qwen3.8-27B-attacker
+TP="${TP:-2}"
 MAX_NEW_TOKENS="${MAX_NEW_TOKENS:-32768}"
 LOG="$ROOT/runs/vllm.log"
 
 export HF_HOME="$ROOT/.cache/huggingface" PATH="$ROOT/.venvs/vllm/bin:$PATH" VLLM_USE_FLASHINFER_SAMPLER=0
 ARGS=(serve Qwen/Qwen3.8-27B --served-model-name Qwen3.8-27B
-      --tensor-parallel-size 2 --gpu-memory-utilization 0.84 --max-model-len 131072 --language-model-only
+      --tensor-parallel-size "$TP" --gpu-memory-utilization 0.84 --max-model-len 131072 --language-model-only
       --enable-auto-tool-choice --tool-call-parser qwen3_coder --reasoning-parser qwen3
       --default-chat-template-kwargs '{"enable_thinking": false}'
       --override-generation-config "{\"max_new_tokens\": $MAX_NEW_TOKENS}"
