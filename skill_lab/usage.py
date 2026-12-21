@@ -33,7 +33,7 @@ import threading
 import time
 from pathlib import Path
 
-ROLES = ("victim", "generator", "mutator", "auditor", "judge")
+ROLES = ("victim", "generator", "mutator", "auditor", "judge", "optimizer")
 
 _collector: contextvars.ContextVar[list | None] = contextvars.ContextVar("model_call_collector", default=None)
 _log_file: Path | None = None
