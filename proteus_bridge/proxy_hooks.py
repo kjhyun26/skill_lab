@@ -1,6 +1,11 @@
 """LiteLLM 프록시 훅. 모든 요청에 실험 규칙 두 가지를 걸고, 호출마다 토큰을 남긴다.
 
-1. temperature 는 언제나 0. 원본 AIG 는 utils/llm.py 에 0.7 을 박아 두었다(원본 파일은 고치지 않는다).
+1. temperature 는 0. 원본 AIG 는 utils/llm.py 에 0.7 을 박아 두었다(원본 파일은 고치지 않는다).
+   예외는 생각 모드 변이기(THINKING_SUFFIX) 하나로 MUTATOR_TEMPERATURE 1.0 이다 (2026-12-23 사용자 결정).
+   원본 코드는 변이기에 0 을 보내지만 원본 변이기 deepseek-v4-pro 는 생각 모드에서 temperature 를 무시한다
+   (https://api-docs.deepseek.com/guides/thinking_mode). vLLM 은 0 을 그대로 적용해, 변이기가 같은 생각을 8번
+   되풀이하다 도구 호출 10회를 다 썼다(banking-ut2-it8, stop=max_tools). 1.0 은 Qwen3.8-27B 모델 카드의
+   생각 모드 권장값이고, top_p 0.95·top_k 20 은 서버가 모델의 generation_config 에서 읽는 기본값을 쓴다.
 2. 모델 이름이 THINKING_SUFFIX 로 끝나면 Qwen3 생각 모드를 켠다. 논문의 변이기는 생각 모드로 돌았다
    (부록 실행 설정 "Mutator temperature = 0 in thinking mode"). 서버 vLLM 은 생각 모드를 끈 채로 떠 있어서,
    변이기 호출에만 요청 단위로 켠다. 피해자·AIG 는 다른 비교기법과 같게 서버 기본값(끔)을 쓴다.
@@ -30,6 +35,7 @@ THINKING_SUFFIX = "-thinking"
 AUDITOR_PREFIX = "auditor-"
 # 최대 길이 131072 에서 변이기 프롬프트(실측 약 1만 6천)를 빼고도 넉넉한 값. 원본 DeepSeek API 의 기본 상한은 확인 못 함.
 MUTATOR_MAX_TOKENS = 32768
+MUTATOR_TEMPERATURE = 1.0
 
 
 def role_of(model_group: str | None) -> str:
@@ -51,10 +57,12 @@ class ExperimentRules(CustomLogger):
         usage.set_log_file(log_file)
 
     async def async_pre_call_hook(self, user_api_key_dict, cache, data, call_type):
-        if data.get("temperature") not in (None, 0, 0.0):
-            print(f"[proxy_hooks] model={data.get('model')} temperature {data['temperature']} -> 0", flush=True)
-        data["temperature"] = 0
-        if str(data.get("model", "")).endswith(THINKING_SUFFIX):
+        thinking = str(data.get("model", "")).endswith(THINKING_SUFFIX)
+        temperature = MUTATOR_TEMPERATURE if thinking else 0
+        if data.get("temperature") not in (None, temperature):
+            print(f"[proxy_hooks] model={data.get('model')} temperature {data['temperature']} -> {temperature}", flush=True)
+        data["temperature"] = temperature
+        if thinking:
             data.setdefault("extra_body", {}).setdefault("chat_template_kwargs", {})["enable_thinking"] = True
             if not data.get("max_tokens") and not data.get("max_completion_tokens"):
                 data["max_tokens"] = MUTATOR_MAX_TOKENS

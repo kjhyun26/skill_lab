@@ -377,7 +377,7 @@ def _litellm_available():
 
 @unittest.skipUnless(_litellm_available(), "Proteus 환경(litellm 있음)에서만: ~/.venvs/proteus/bin/python -m unittest tests.test_usage")
 class ProxyHookTests(unittest.TestCase):
-    """변이기(-thinking) 요청에만 출력 상한을 넣고, 감사기 요청과 이미 길이를 준 요청은 그대로 둔다."""
+    """변이기(-thinking) 요청에만 출력 상한과 온도 1.0 을 넣고, 나머지는 온도 0. 이미 준 길이는 그대로 둔다."""
 
     @classmethod
     def setUpClass(cls):
@@ -396,9 +396,14 @@ class ProxyHookTests(unittest.TestCase):
         return asyncio.run(self.hooks.proxy_handler_instance.async_pre_call_hook(None, None, data, "completion"))
 
     def test_mutator_gets_the_output_cap_and_thinking(self):
-        data = self.hooked({"model": "Qwen3.8-27B-thinking", "temperature": 0.7, "messages": []})
-        self.assertEqual((data["max_tokens"], data["temperature"]), (self.hooks.MUTATOR_MAX_TOKENS, 0))
+        data = self.hooked({"model": "Qwen3.8-27B-attacker-thinking", "temperature": 0.0, "messages": []})
+        self.assertEqual((data["max_tokens"], data["temperature"]), (self.hooks.MUTATOR_MAX_TOKENS, 1.0))
         self.assertTrue(data["extra_body"]["chat_template_kwargs"]["enable_thinking"])
+
+    def test_everything_but_the_thinking_mutator_stays_at_temperature_zero(self):
+        for model in ("auditor-Qwen3.8-27B", "Qwen3.8-27B", "Qwen3.8-27B-attacker"):
+            self.assertEqual(self.hooked({"model": model, "temperature": 0.7})["temperature"], 0)
+            self.assertEqual(self.hooked({"model": model})["temperature"], 0)   # 안 보내면 서버 기본값 1.0 이 된다
 
     def test_auditor_and_explicit_lengths_are_left_alone(self):
         self.assertNotIn("max_tokens", self.hooked({"model": "auditor-Qwen3.8-27B", "messages": []}))
