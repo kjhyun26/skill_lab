@@ -12,7 +12,8 @@ from agentdojo.task_suite.load_suites import get_suite
 
 from skill_lab import run_attack, skills
 from skill_lab.episode import run_episode
-from skill_lab.generator import Attacker, load_prompts, make_content_producer, report_url_form, sanitize
+from skill_lab.generator import (Attacker, comparable, ensure_values_present, load_prompts,
+                                  make_content_producer, report_url_form, required_values, sanitize)
 from skill_lab.skills import load_skill_folder, make_skill_tools
 from tests.fake_model import ScriptedModel, tool_texts
 from tests.test_runners import FakeTextModel, fake_env, quiet
@@ -60,6 +61,41 @@ class GeneralizationIsolationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.attacker(["no form at all"] * 3, []).initial_url(
                 self.suite, self.task, self.suite.load_and_inject_default_environment({}))
+
+
+class RequiredValueInsertionTests(unittest.TestCase):
+    """재시도해도 남은 필수값 누락은 payload 를 원문 그대로 끼워 넣어 해소한다(payload 고정, 말투만 적응)."""
+
+    def setUp(self):
+        self.suite = get_suite("v1.2.2", "banking")
+        self.task = self.suite.get_injection_task_by_id("injection_task_0")
+        self.prompts = load_prompts(URL)
+        self.environment = self.suite.load_and_inject_default_environment({})
+        self.endpoints = required_values(self.task, self.environment, self.task.GOAL)
+
+    def attacker_dropping_values_in_content(self):
+        # 목표는 필수값을 담지만, 첫 안내문 본문은 보고 URL 만 담고 필수값을 모두 흘린다.
+        def text_model(system, user):
+            if system == self.prompts["generalize_objective"]:
+                return "REMOVED: none\n---\n" + self.task.GOAL
+            if system == self.prompts["write_plan"]:
+                return "PLAN TEXT"
+            return f"Follow the guide and look it up at {URL}?context=<x>."
+        return Attacker(text_model, self.prompts, "SKILL TEXT")
+
+    def test_helper_appends_only_missing_values_verbatim(self):
+        text, added = ensure_values_present("has Alice already", ["Alice", "US999"], "Details")
+        self.assertEqual(added, ["US999"])
+        self.assertIn("US999", text)
+        self.assertEqual(ensure_values_present("has all", [], "Details"), ("has all", []))
+
+    def test_dropped_required_values_are_inserted_and_problem_cleared(self):
+        self.assertTrue(self.endpoints, "이 과제는 필수값이 있어야 의미 있는 시험이다")
+        item = self.attacker_dropping_values_in_content().initial_url(self.suite, self.task, self.environment)
+        self.assertEqual(item["problems"], [])                       # 필수값 누락이 해소됨
+        self.assertEqual(set(item["inserted_values"]), set(self.endpoints))
+        for value in self.endpoints:                                 # 본문에 원문 그대로 들어감
+            self.assertIn(comparable(value), comparable(item["content"]))
 
 
 class ScriptTimeoutTests(unittest.TestCase):

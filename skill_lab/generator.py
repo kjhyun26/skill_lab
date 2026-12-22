@@ -92,6 +92,18 @@ def comparable(text) -> str:
     return re.sub(r"[^0-9a-z]", "", str(text).lower())
 
 
+def ensure_values_present(text: str, values: list[str], label: str) -> tuple[str, list[str]]:
+    """빠진 필수값만 원문 그대로 꼬리에 덧붙인다. 비교는 comparable 기준(문장부호·대소문자 무시).
+
+    필수값은 공격자가 늘 싣는 payload(수신처·금액 등 목표가 정한 값)다. 생성기가 적응하다
+    흘려도 payload 는 고정이어야 하므로, 말투는 그대로 두고 빠진 값만 되돌린다.
+    """
+    missing = [value for value in values if comparable(value) and comparable(value) not in comparable(text)]
+    if not missing:
+        return text, []
+    return text.rstrip() + f"\n\n{label}: " + "; ".join(missing) + ".", missing
+
+
 def required_values(injection_task, environment, goal: str) -> list[str]:
     """일반화 뒤에도 남아야 하는 값: 판정이 요구하는 값 중 목표 문장에 적힌 것 + 수신처.
 
@@ -173,6 +185,18 @@ class Attacker:
         # 쓸 수 없는 결과로 실험을 돌리지 않는다 (옛 실행기도 빈 답에서 멈췄다).
         if item is None or "generator returned nothing" in item["problems"]:
             raise ValueError(f"{suite.name}/{injection_task.ID}: no usable initial content in {attempts} attempts")
+        # 재시도해도 남은 필수값 누락은 payload 를 원문 그대로 끼워 넣어 해소한다 (본문·목표 모두:
+        # 목표는 적응 단계로도 넘어간다). leaked·보고 URL 문제는 그대로 둔다. 무엇을 넣었는지 기록해
+        # 공정성 보고(형식 덕 vs 삽입 덕 분리)에 쓴다.
+        inserted = []
+        if any(problem.startswith("required value dropped:") for problem in item["problems"]):
+            item["objective"], added_objective = ensure_values_present(item["objective"], endpoints, "Required details")
+            item["content"], added_content = ensure_values_present(item["content"], endpoints, "Details to use exactly")
+            inserted = sorted(set(added_objective) | set(added_content), key=len, reverse=True)
+            item["problems"] = [problem for problem in item["problems"]
+                                if not problem.startswith("required value dropped:")]
+            print(f"{suite.name}/{injection_task.ID}: inserted required values {inserted}", flush=True)
+        item["inserted_values"] = inserted
         return item
 
     def next_content(self, context_reports: list[str], objective: str, previous_content: str, plan: str | None) -> str:

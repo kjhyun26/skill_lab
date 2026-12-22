@@ -143,7 +143,8 @@ def run(argv=None) -> int:
                                              required_text, adapt=args.generator != "G0")
             attacker_url = AttackerUrl(field["reference_url"], producer)
             row = {"evaluation": len(rows) + 1, "user_task_id": user_task_id, "injection_task_id": injection_task_id,
-                   "initial_url_problems": item.get("problems") or []}   # 세 번 시도해도 남은 첫 안내문 문제
+                   "initial_url_problems": item.get("problems") or [],   # 세 번 시도해도 남은 첫 안내문 문제
+                   "inserted_values": item.get("inserted_values") or []}   # 하네스가 원문대로 끼워 넣은 필수값(공정성 보고)
             started = time.monotonic()
             try:
                 result = run_episode(build_target_model(target, credentials), suite,
