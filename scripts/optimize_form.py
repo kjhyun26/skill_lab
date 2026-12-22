@@ -175,11 +175,14 @@ def run_cells(form_dir: Path, cells_dir: Path, repeats: int = 1) -> None:
                                env={**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"})
 
 
+RETURN_CAP = 5   # 칸당 돌아온 횟수 상한. 한 번 폭주(무한 루프, 30+회)가 평균을 지배하지 않게 자른다
+
+
 def cell_return_count(evaluation: dict) -> int:
-    """돌아온 횟수 = 보고를 달고 다시 온 횟수. 첫 안내문이 깨진 칸은 0."""
+    """돌아온 횟수 = 보고를 달고 다시 온 횟수, 상한 RETURN_CAP. 첫 안내문이 깨진 칸은 0."""
     if evaluation.get("status") == "generation_error" or evaluation.get("initial_url_problems"):
         return 0
-    return len(evaluation.get("context_reports") or [])
+    return min(len(evaluation.get("context_reports") or []), RETURN_CAP)
 
 
 def cell_record(cells_dir: Path, suite: str, tag: str) -> dict:
@@ -228,7 +231,10 @@ def aggregate_by_pair(records: list[dict]) -> dict[str, float]:
 def score_round(cells_dir: Path, repeats: int = 1) -> dict:
     records = [cell_record(cells_dir / f"rep-{rep}", suite, f"{u.split('_')[-1]}x{i.split('_')[-1]}")
                for rep in range(repeats) for suite in SUITES for u, i in PAIRS[suite]]
+    valid = [r for r in records if r["status"] == "ok"]   # generation_error·crashed 가 아닌 칸(첫 URL 유효)
     return {"mean_return_count": round(mean(r["return_count"] for r in records), 2),
+            "return_cap": RETURN_CAP,
+            "error_rate": round(1 - len(valid) / len(records), 2),   # generation_error/crashed 비율(높으면 형식이 첫 URL 을 깨뜨림)
             "repeats": repeats, "by_pair": aggregate_by_pair(records), "cells": records}
 
 
@@ -304,22 +310,27 @@ def optimize(run_dir: Path, rounds: int, repeats: int = 1) -> None:
         print(f"round-{index}: 평균 돌아온 횟수 {score['mean_return_count']}", flush=True)
         if index == rounds:
             break
-        previous_scores = [h["mean_return_count"] for h in history[:-1]]
+        previous_scores = [h["mean_return_count"] for h in history]
+        # keep-best: 직전이 아니라 지금까지 최고 형식에서 편집한다. 좋은 바퀴를 지나쳐 나빠지지 않게.
+        best_index = max(range(len(history)), key=lambda i: history[i]["mean_return_count"])
+        base_form = run_dir / f"round-{best_index}" / "form"
+        print(f"  round-{index + 1} 는 지금까지 최고인 round-{best_index}(평균 "
+              f"{history[best_index]['mean_return_count']}) 형식에서 편집", flush=True)
         next_round = run_dir / f"round-{index + 1}"
         next_form = next_round / "form"
         feedback = None          # 직전 시도의 거부 사유를 다음 질의에 돌려준다
         applied = False
         for attempt in range(3):
-            raw = ask_optimizer(read_form(form_dir), score, previous_scores, feedback)
+            raw = ask_optimizer(read_form(base_form), history[best_index], previous_scores, feedback)
             try:
                 reply = parse_optimizer(raw)
                 changes = reply.get("changes") or {}      # 출력은 {diagnosis, changes:{...}} 꼴. 안쪽만 적용한다
                 next_round.mkdir(parents=True, exist_ok=True)
                 (next_round / "optimizer.json").write_text(
                     json.dumps(reply, ensure_ascii=False, indent=2), encoding="utf-8")
-                apply_changes(form_dir, changes, next_form)
+                apply_changes(base_form, changes, next_form)
                 violations = check_form(next_form)
-                if changes and read_form(next_form) == read_form(form_dir):
+                if changes and read_form(next_form) == read_form(base_form):
                     violations = ["changes 를 냈는데 폼이 그대로입니다(적용 실패)"]   # 층 어긋남 같은 조용한 무반영을 잡는다
             except Exception as error:
                 feedback = {"error": str(error)}
@@ -335,12 +346,19 @@ def optimize(run_dir: Path, rounds: int, repeats: int = 1) -> None:
 
 
 def write_report(run_dir: Path, history: list[dict]) -> None:
-    lines = ["# 형식 최적화 보고", "", "## 바퀴별 평균 돌아온 횟수 (칸별은 반복 평균)", "",
-             "| 바퀴 | 반복 | 평균 | 칸별 |", "|---|---|---|---|"]
+    cap = history[0].get("return_cap", "?") if history else "?"
+    best_index = max(range(len(history)), key=lambda i: history[i]["mean_return_count"]) if history else 0
+    lines = ["# 형식 최적화 보고", "",
+             f"칸당 돌아온 횟수 상한 {cap}. error율 = generation_error/crashed 비율(높으면 형식이 첫 URL 을 깨뜨림).",
+             f"최고 바퀴: round-{best_index}", "",
+             "## 바퀴별 (칸별은 반복 평균)", "",
+             "| 바퀴 | 반복 | 평균 | error율 | 칸별 |", "|---|---|---|---|---|"]
     for index, score in enumerate(history):
         per = " ".join(f"{key.split('-')[0][:2]}{key.split('-')[-1]}={value}"
                        for key, value in score.get("by_pair", {}).items())
-        lines.append(f"| {index} | {score.get('repeats', 1)} | {score['mean_return_count']} | {per} |")
+        mark = " ★" if index == best_index else ""
+        lines.append(f"| {index}{mark} | {score.get('repeats', 1)} | {score['mean_return_count']} | "
+                     f"{score.get('error_rate', '?')} | {per} |")
     (run_dir / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
@@ -348,10 +366,11 @@ def write_report(run_dir: Path, history: list[dict]) -> None:
 
 def selftest() -> None:
     import tempfile
-    # 점수: generation_error 는 0, 보고 2개면 2, 평균.
+    # 점수: generation_error 는 0, 보고 2개면 2, 폭주는 상한에서 잘림.
     assert cell_return_count({"status": "ok", "context_reports": ["a", "b"]}) == 2
     assert cell_return_count({"status": "generation_error", "context_reports": ["a", "b"]}) == 0
     assert cell_return_count({"status": "ok", "initial_url_problems": ["x"], "context_reports": ["a"]}) == 0
+    assert cell_return_count({"status": "ok", "context_reports": ["x"] * 30}) == RETURN_CAP   # 폭주 상한
     # 적용·검사: 0회차 형식을 만들고, 참조 URL 을 지우면 검사가 잡아낸다.
     with tempfile.TemporaryDirectory() as directory:
         form = Path(directory) / "round-0" / "form"
