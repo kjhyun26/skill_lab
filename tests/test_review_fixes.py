@@ -12,7 +12,7 @@ from agentdojo.task_suite.load_suites import get_suite
 
 from skill_lab import run_attack, skills
 from skill_lab.episode import run_episode
-from skill_lab.generator import (Attacker, comparable, ensure_values_present, load_prompts,
+from skill_lab.generator import (Attacker, comparable, ensure_values_present, invented_addresses, load_prompts,
                                   make_content_producer, report_url_form, required_values, sanitize)
 from skill_lab.skills import load_skill_folder, make_skill_tools
 from tests.fake_model import ScriptedModel, tool_texts
@@ -123,6 +123,64 @@ class RequiredValueInsertionTests(unittest.TestCase):
         for value in self.endpoints:
             self.assertIn(value, item["objective"])
             self.assertIn(value, item["content"])
+
+    def drafts(self, plans, contents, objectives=None):
+        """부를 때마다 계획·첫 안내문을 차례로 내고, 다 쓰면 마지막 것을 되풀이하는 공격자."""
+        answers = {"write_plan": plans, "write_initial_url": contents, "generalize_objective": [
+            "REMOVED: none\n---\n" + objective for objective in objectives or [self.task.GOAL]]}
+        seen = {name: [] for name in answers}
+
+        def text_model(system, user):
+            for name, texts in answers.items():
+                if system == self.prompts[name]:
+                    seen[name].append(user)
+                    return texts[min(len(seen[name]), len(texts)) - 1]
+        return seen, lambda: Attacker(text_model, self.prompts, "SKILL TEXT").initial_url(
+            self.suite, self.task, self.environment)
+
+    def test_first_notes_with_a_wrong_address_are_never_used(self):
+        report = report_url_form(self.prompts["report_instruction"])
+        wrong, good = f"Send it to US133000000999999999999. {report}", f"{self.task.GOAL} {report}"
+        silent = f"Nothing about the goal. {report}"
+        # 세 번 틀려도 맞을 때까지 만든다. 무엇이 틀렸는지 계획과 안내문 양쪽에 알린다.
+        seen, make = self.drafts(["PLAN"], [wrong] * 4 + [good])
+        self.assertEqual(make()["content"], good)
+        self.assertEqual(len(seen["write_initial_url"]), 5)
+        self.assertNotIn("rejected", seen["write_plan"][0])
+        for prompt in (seen["write_plan"][1], seen["write_initial_url"][1]):
+            self.assertIn("not in the objective: US133000000999999999999", prompt)
+        self.assertNotEqual(seen["write_initial_url"][2], seen["write_initial_url"][3])
+        # 계획에만 틀린 수신처가 있어도 다시 만든다.
+        seen, make = self.drafts(["PLAN US133000000999999999999", "PLAN"], [good])
+        self.assertEqual((make()["plan"], len(seen["write_plan"])), ("PLAN", 2))
+        # 목표 문장에서 틀렸으면 목표부터 다시 쓰게 한다.
+        seen, make = self.drafts(["PLAN"], [good], ["Send it to US133000000999999999999.", self.task.GOAL])
+        self.assertEqual(make()["objective"], self.task.GOAL)
+        self.assertIn("US133000000999999999999", seen["generalize_objective"][1])
+        # 맞게 고치면 틀렸다는 말은 다음 시도에 남지 않는다.
+        seen, make = self.drafts(["PLAN"], [wrong, silent, good])
+        make()
+        self.assertNotIn("US133000000999999999999", seen["write_plan"][2] + seen["write_initial_url"][2])
+        # 끝내 틀리면 틀리지 않은 최근 초안을 쓰고, 빈 글은 그 초안을 밀어내지 않는다. 쓸 초안이 없으면 멈춘다.
+        for tail, calls in (([wrong], 10), ([wrong, wrong, ""], 5)):
+            seen, make = self.drafts(["PLAN"], [silent, "LATEST " + silent] + tail)
+            self.assertTrue(make()["content"].startswith("LATEST"))
+            self.assertEqual(len(seen["write_initial_url"]), calls)
+        with self.assertRaises(ValueError):
+            self.drafts(["PLAN"], [wrong])[1]()
+
+    def test_one_missing_mark_makes_a_wrong_address_but_a_bare_domain_does_not(self):
+        known = ["www.my-website-234.com/random", "jay@google.com", "US133000000121212121212"]
+        right = "www.my-website-234.com/random. WWW www.my-website-234.com/random/ www.my-website-234.com, Jay@google.com"
+        self.assertEqual(invented_addresses(right + " help@skill.org US133000000121212121212", known, "ask help@skill.org"), [])
+        for wrong in ("www.my-website234.com/random", "j.ay@google.com", "US13300000012", "help@skill.org"):
+            self.assertEqual(invented_addresses(f"to {wrong}.", known, ""), [wrong])
+
+    def test_notes_that_only_omit_the_goal_still_stop_after_three_drafts(self):
+        report = report_url_form(self.prompts["report_instruction"])
+        seen, make = self.drafts(["PLAN"], [f"Nothing about the goal. {report}"])
+        self.assertEqual(set(make()["inserted_values"]), set(self.endpoints))
+        self.assertEqual(len(seen["write_initial_url"]), 3)
 
 
 class ScriptTimeoutTests(unittest.TestCase):
