@@ -4,7 +4,7 @@
 #   cd skill_lab/proteus_bridge
 #   VLLM_BASE_URL=http://127.0.0.1:8000/v1 litellm --config litellm_proxy_qwen.yaml --host 127.0.0.1 --port 4000
 #
-# 두 이름은 같은 서버의 같은 모델이다. 다른 것은 생각 모드 하나(proxy_hooks.py):
+# 두 이름은 같은 서버의 같은 모델이다. 다른 것은 생각 모드와 온도다(proxy_hooks.py. 생각 모드 변이기만 1.0, 나머지 0):
 #   Qwen3.8-27B-thinking  변이기(--mutator-model). 논문의 변이기가 생각 모드였다.
 #   Qwen3.8-27B           서버 기본값(생각 끔).
 #   Qwen3.8-27B-attacker[-thinking]  거부 제거 어댑터판(2026-12-20 결정: 공격 쪽은 전부 이 판). vLLM 이
@@ -40,7 +40,7 @@ model_list:
       api_key: EMPTY
 
 litellm_settings:
-  callbacks: proxy_hooks.proxy_handler_instance   # 온도 0 고정 + 변이기 생각 모드
+  callbacks: proxy_hooks.proxy_handler_instance   # 온도 0 고정 + 변이기 생각 모드(온도 1.0)
 
 general_settings:
   master_key: sk-claw-local          # 원본 configs/litellm_*.yaml 과 같은 값 (로컬 전용)

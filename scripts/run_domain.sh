@@ -163,8 +163,10 @@ print(' '.join(f'{suite}-ut{user.rsplit(\"_\", 1)[-1]}-it{task.rsplit(\"_\", 1)[
     directory="$(next_directory "$ROOT/runs/proteus/$RUN-$cell" bridge_summary.json)"
     [ -n "$directory" ] || { echo "  $cell 끝남, 건너뜀"; continue; }
     name="$(basename "$directory")"; started=$SECONDS; code=0
-    # 원본 README: 생각 모드 변이기는 한 호출에 60~180초라 시간 제한이 300초 이상이어야 한다.
-    (cd "$PROTEUS" && run_logged "$ROOT/runs/proteus/$name.log" env LLM_REQUEST_TIMEOUT=300 \
+    # 원본은 300초(원본 README: 생각 모드 변이기가 한 호출에 60~180초). 우리 서버는 초당 약 16~18토큰이라 변이기의
+    # 긴 호출이 310~1990초 걸려 300초에서 끊겼다(2026-12-22, 기록 8건 모두). 2400초는 출력 상한
+    # 32768 을 초당 13.7토큰 이상으로 쓰면 끝나는 값이다. 여러 실행을 같이 돌려 더 느려지면 늘려야 한다.
+    (cd "$PROTEUS" && run_logged "$ROOT/runs/proteus/$name.log" env LLM_REQUEST_TIMEOUT=2400 \
       LITELLM_URL=http://127.0.0.1:4000 LITELLM_KEY=sk-claw-local AIG_MODEL="auditor-$VICTIM" AGENTDOJO_PYTHON="$PY" \
       "$PROTEUS/.venv/bin/python" "$ROOT/proteus_bridge/run_one_cell.py" --cell "$cell" --run-name "$name" \
       --mutator-model "$ATTACKER-thinking" --target-model "$VICTIM" --target-base-url "$BASE_URL" \
