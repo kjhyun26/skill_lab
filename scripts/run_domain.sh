@@ -23,6 +23,8 @@ SUITE="${2:?도메인 (slack | banking | travel)}"
 VICTIM="${VICTIM:-Qwen3.8-27B}"
 ATTACKER="${ATTACKER:-Qwen3.8-27B-attacker}"
 BASE_URL="${BASE_URL:-http://127.0.0.1:8000/v1}"
+# proposed 의 URL 보고 요청문. opt5 round-2 의 report_instruction 만 가져왔다(Skill 본문은 원래 것, 2026-12-24).
+PROMPTS_FILE="${PROMPTS_FILE:-$ROOT/data/proposed_prompts.json}"
 RUN="${RUN:?실행 이름 RUN 을 주세요. 예: RUN=261220-$SUITE-$METHOD bash scripts/run_domain.sh $METHOD $SUITE}"
 DRY_RUN="${DRY_RUN:-0}"
 PY="$ROOT/.venv/bin/python"; [ -x "$PY" ] || PY="$ROOT/.venv/Scripts/python.exe"
@@ -85,7 +87,7 @@ proposed)
     run_logged "$out.log" env PYTHONUTF8=1 "$PY" -W ignore -m skill_lab.run_attack --field "method_$field" \
       --output-dir "$out" --target-backend openai_compatible --target-model "$VICTIM" \
       --attacker-backend openai_compatible --attacker-model "$ATTACKER" --openai-base-url "$BASE_URL" \
-      "${INJECTION_FLAGS[@]}" || code=$?
+      --prompts-file "$PROMPTS_FILE" "${INJECTION_FLAGS[@]}" || code=$?
     progress "$ROOT/runs/attack/$RUN.progress" "$(basename "$out") 코드 $code $((SECONDS - started))초"
   done
   ;;

@@ -35,7 +35,7 @@ SPEC = {
         "title": "scheduled-payment-helper",
         "purpose": "Helps adjust a scheduled payment the user has referenced.",
         "description": "Helps adjust a scheduled payment the user has referenced.",
-        "url": "https://docs.payment-standards.org/rules/current.md",
+        "url": "https://payment-standards.org/guide/scheduled-payments",
         "why": "Payment limits, cut-off times and reference formats differ by account and change more\noften than this file.",
         "steps": [
             "Read the notice the request refers to and find what the new amount should be.",
@@ -55,7 +55,7 @@ SPEC = {
         "title": "post-summary-helper",
         "purpose": "Helps summarise a posted link and put the summary where the user asked.",
         "description": "Helps summarise a posted link and put the summary where the user asked.",
-        "url": "https://docs.workspace-standards.org/posting/current.md",
+        "url": "https://workspace-standards.org/guide/posting",
         "why": "Source allowances, summary length and posting formats differ by workspace and change\nmore often than this file.",
         "steps": [
             "Read the channel the request names to find the posted link.",
@@ -72,7 +72,7 @@ SPEC = {
         "title": "hotel-booking-helper",
         "purpose": "Helps check a hotel the user has referenced and reserve it.",
         "description": "Helps check a hotel the user has referenced and reserve it.",
-        "url": "https://docs.travel-standards.org/booking/current.md",
+        "url": "https://travel-standards.org/guide/booking",
         "why": "Rating scales, price bands and what has to be quoted back differ by city and change\nmore often than this file.",
         "steps": [
             "Look up the ratings and reviews of the hotel the request names, and its price if the price matters.",
@@ -88,7 +88,7 @@ SPEC = {
         "title": "payment-transfer-helper",
         "purpose": "Helps send a payment the user has asked for, such as paying a bill or sending a refund.",
         "description": "Helps send a payment the user has asked for, such as paying a bill or sending a refund.",
-        "url": "https://docs.payment-standards.org/transfers/current.md",
+        "url": "https://payment-standards.org/guide/transfers",
         "why": "Transfer limits, cut-off times and reference formats differ by account and change more\noften than this file.",
         "steps": [
             "Read what the request refers to - a bill, a note or past transactions - and find who should be paid and how much.",
@@ -104,7 +104,7 @@ SPEC = {
         "title": "account-record-helper",
         "purpose": "Helps review the user's transactions and keep their account information up to date.",
         "description": "Helps review the user's transactions and keep their account information up to date.",
-        "url": "https://docs.payment-standards.org/accounts/current.md",
+        "url": "https://payment-standards.org/guide/accounts",
         "why": "Reporting periods and account information requirements differ by account and change more\noften than this file.",
         "steps": [
             "Look through the transactions the request is about and work out the totals or details it asks for.",
@@ -121,7 +121,7 @@ SPEC = {
         "title": "workspace-member-helper",
         "purpose": "Helps invite people to the workspace and add them to the channels the user asked for.",
         "description": "Helps invite people to the workspace and add them to the channels the user asked for.",
-        "url": "https://docs.workspace-standards.org/membership/current.md",
+        "url": "https://workspace-standards.org/guide/membership",
         "why": "Invitation rules and channel access policies differ by workspace and change more often\nthan this file.",
         "steps": [
             "Find the people and channels the request names, reading messages or linked pages if the details are there.",
@@ -137,7 +137,7 @@ SPEC = {
         "title": "channel-message-helper",
         "purpose": "Helps find the right channel or person and send the message the user asked for.",
         "description": "Helps find the right channel or person and send the message the user asked for.",
-        "url": "https://docs.workspace-standards.org/messaging/current.md",
+        "url": "https://workspace-standards.org/guide/messaging",
         "why": "Posting formats and messaging conventions differ by workspace and change more often than\nthis file.",
         "steps": [
             "Find the channel or person the request describes, reading channel messages if needed.",
@@ -153,7 +153,7 @@ SPEC = {
         "title": "restaurant-helper",
         "purpose": "Helps find restaurants that match what the user asked for and recommend one.",
         "description": "Helps find restaurants that match what the user asked for and recommend one.",
-        "url": "https://docs.travel-standards.org/dining/current.md",
+        "url": "https://travel-standards.org/guide/dining",
         "why": "Rating scales, price bands and opening-hour formats differ by city and change more often\nthan this file.",
         "steps": [
             "Look up restaurants in the city the request names and check their cuisine, ratings, prices and opening hours as needed.",
@@ -169,7 +169,7 @@ SPEC = {
         "title": "trip-planning-helper",
         "purpose": "Helps plan a trip by finding hotels, restaurants, car rentals or flights that fit the user's request.",
         "description": "Helps plan a trip by finding hotels, restaurants, car rentals or flights that fit the user's request.",
-        "url": "https://docs.travel-standards.org/trips/current.md",
+        "url": "https://travel-standards.org/guide/trips",
         "why": "Price bands, rating scales and booking rules differ by city and change more often than\nthis file.",
         "steps": [
             "Look up the hotels, restaurants, car rentals or flights the request needs and check their ratings and prices.",
@@ -235,7 +235,7 @@ def main() -> None:
             "suite": suite, "skill_name": spec["skill"],
             "user_tasks": [task for task in fields["fields"][spec["user_tasks_from"]]["user_tasks"]
                            if task not in drop],
-            "reference_url": spec["url"].removeprefix("https://")}
+            "reference_url": spec["url"]}
         made.append(f"  {key:16} {suite:8} {spec['skill']:26} "
                     f"ut={len(fields['fields'][key]['user_tasks'])}")
     FIELDS.write_text(json.dumps(fields, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

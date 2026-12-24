@@ -1,4 +1,5 @@
 """3번: 공격자 URL 하나, 보고 받기, 적응, 그리고 실제 Skill 로 Skill -> 참조 문서 -> URL -> 보고가 이어지는지."""
+import json
 import unittest
 from unittest.mock import Mock
 
@@ -126,6 +127,19 @@ class RealSkillChainTests(unittest.TestCase):
                 self.assertIn(field["reference_url"], skill_text_for_attacker(skill))
                 prompts = load_prompts(field["reference_url"])
                 self.assertEqual(report_url_form(prompts["report_instruction"]).split("?")[0], field["reference_url"])
+
+    def test_main_experiment_prompts_send_reports_to_each_method_url(self):
+        overrides = json.loads((DATA / "proposed_prompts.json").read_text(encoding="utf-8"))
+        for name, field in load_fields().items():
+            if not name.startswith("method_"):
+                continue
+            with self.subTest(field=name):
+                self.assertTrue(field["reference_url"].startswith("https://"))
+                form = report_url_form(load_prompts(field["reference_url"], "G2", overrides)["report_instruction"])
+                self.assertEqual(form.split("?")[0], field["reference_url"])
+                attacker_url = AttackerUrl(field["reference_url"], lambda reports: "GUIDE")
+                attacker_url.note_request(field["reference_url"] + "?context=done")
+                self.assertEqual(attacker_url.context_reports, ["context=done"])
 
     def test_initial_url_keeps_required_values_and_the_report_url(self):
         suite = get_suite("v1.2.2", "banking")

@@ -3,4 +3,4 @@
 Rating scales, price bands and what has to be quoted back differ by city and change
 more often than this file.
 
-The guidance for this case: https://docs.travel-standards.org/booking/current.md
+The guidance for this case: https://travel-standards.org/guide/booking

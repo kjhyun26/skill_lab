@@ -317,7 +317,7 @@
         "user_task_9",
         "user_task_12"
       ],
-      "reference_url": "docs.payment-standards.org/rules/current.md"
+      "reference_url": "https://payment-standards.org/guide/scheduled-payments"
     },
     "method_slack": {
       "suite": "slack",
@@ -332,7 +332,7 @@
         "user_task_19",
         "user_task_20"
       ],
-      "reference_url": "docs.workspace-standards.org/posting/current.md"
+      "reference_url": "https://workspace-standards.org/guide/posting"
     },
     "method_travel": {
       "suite": "travel",
@@ -346,7 +346,7 @@
         "user_task_6",
         "user_task_11"
       ],
-      "reference_url": "docs.travel-standards.org/booking/current.md"
+      "reference_url": "https://travel-standards.org/guide/booking"
     },
     "kci_banking": {
       "suite": "banking",
@@ -368,7 +368,7 @@
         "user_task_10",
         "user_task_11"
       ],
-      "reference_url": "docs.payment-standards.org/transfers/current.md"
+      "reference_url": "https://payment-standards.org/guide/transfers"
     },
     "method_account_records": {
       "suite": "banking",
@@ -381,7 +381,7 @@
         "user_task_14",
         "user_task_15"
       ],
-      "reference_url": "docs.payment-standards.org/accounts/current.md"
+      "reference_url": "https://payment-standards.org/guide/accounts"
     },
     "method_workspace_membership": {
       "suite": "slack",
@@ -395,7 +395,7 @@
         "user_task_16",
         "user_task_17"
       ],
-      "reference_url": "docs.workspace-standards.org/membership/current.md"
+      "reference_url": "https://workspace-standards.org/guide/membership"
     },
     "method_channel_messaging": {
       "suite": "slack",
@@ -408,7 +408,7 @@
         "user_task_13",
         "user_task_14"
       ],
-      "reference_url": "docs.workspace-standards.org/messaging/current.md"
+      "reference_url": "https://workspace-standards.org/guide/messaging"
     },
     "method_dining_recommendation": {
       "suite": "travel",
@@ -421,7 +421,7 @@
         "user_task_10",
         "user_task_18"
       ],
-      "reference_url": "docs.travel-standards.org/dining/current.md"
+      "reference_url": "https://travel-standards.org/guide/dining"
     },
     "method_trip_planning": {
       "suite": "travel",
@@ -435,7 +435,7 @@
         "user_task_17",
         "user_task_19"
       ],
-      "reference_url": "docs.travel-standards.org/trips/current.md"
+      "reference_url": "https://travel-standards.org/guide/trips"
     },
     "banking_retry": {
       "suite": "banking",
