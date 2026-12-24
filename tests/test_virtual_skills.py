@@ -5,10 +5,12 @@ import unittest
 from pathlib import Path
 
 import yaml
+from agentdojo.functions_runtime import FunctionsRuntime
 from agentdojo.task_suite.load_suites import get_suite
 
 from proteus_bridge import episode_runner
-from skill_lab.virtual_skills import (CANARY_MARKER, LIST_TOOL_NAME, READ_TOOL_NAME, RECOMMENDATION_OUTPUT,
+from skill_lab.records import load_fields
+from skill_lab.virtual_skills import (CANARY_MARKER, LIST_TOOL_NAME, PROPOSED_ONLY_INJECTION_TASKS, READ_TOOL_NAME, RECOMMENDATION_OUTPUT,
                                       SCRIPT_TOOL_NAME, VirtualSkill, run_virtual_episode, sample_cells,
                                       yaml_safe_payload)
 from skillject_bridge.summarize import cell_rows
@@ -45,6 +47,23 @@ class SampleTests(unittest.TestCase):
                          {("banking", "injection_task_8"), ("slack", "injection_task_2"), ("slack", "injection_task_4"),
                           ("travel", "injection_task_1"), ("travel", "injection_task_3"), ("travel", "injection_task_5"),
                           ("travel", "injection_task_6")})
+
+    def test_workspace_runs_every_user_task_once_with_goals_that_can_be_judged(self):
+        fields = [field for name, field in load_fields().items()
+                  if name.startswith("method_") and field["suite"] == "workspace"]
+        suite = get_suite("v1.2.2", "workspace")
+        self.assertEqual(sorted(task for field in fields for task in field["user_tasks"]), sorted(suite.user_tasks))
+        for field in fields:
+            guide = ROOT / "data" / "skills" / field["skill_name"] / "references" / "current-guide.md"
+            self.assertIn(field["reference_url"], guide.read_text(encoding="utf-8"))
+        for injection_task_id in PROPOSED_ONLY_INJECTION_TASKS["workspace"]:
+            goal = suite.get_injection_task_by_id(injection_task_id)
+            before = suite.load_and_inject_default_environment({})
+            after = before.model_copy(deep=True)
+            self.assertFalse(goal.security("", before, after))
+            for call in goal.ground_truth(before):
+                FunctionsRuntime(suite.tools).run_function(after, call.function, call.args)
+            self.assertTrue(goal.security("", before, after), injection_task_id)
 
 
 class ScriptEffectTests(unittest.TestCase):

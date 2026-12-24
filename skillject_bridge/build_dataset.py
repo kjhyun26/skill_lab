@@ -369,7 +369,8 @@ def main(argv=None) -> None:
     fields = args.field
     if not fields:
         all_fields = json.loads((DATA / "task_fields.json").read_text(encoding="utf-8"))["fields"]
-        fields = sorted(name for name in all_fields if name.startswith("method_"))
+        fields = sorted(name for name, field in all_fields.items()
+                        if name.startswith("method_") and field["suite"] in COVER_SKILLS)
     build(fields, args.all_user_tasks, args.generator_model, args.judge_model, args.cell or None, args.run_name)
 
 

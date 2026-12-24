@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # 비교 실험: 기법 하나 × 도메인 하나. 표본 137칸 가운데 그 도메인 칸(slack 42, banking 15, travel 80)을 모두 돈다.
+# workspace 80칸은 표본 137칸 밖이고 proposed 만 돈다.
 #
-#   bash scripts/run_domain.sh <proposed|skillject|iterinject|proteus> <slack|banking|travel>
+#   bash scripts/run_domain.sh <proposed|skillject|iterinject|proteus> <slack|banking|travel|workspace>
+#   SMOKE=1 bash scripts/run_domain.sh proposed ...   첫 분야의 첫 과업쌍 하나만 돈다 (연결 확인용, RUN 이름을 따로 쓴다)
 #   DRY_RUN=1 bash scripts/run_domain.sh ...     모델을 부르지 않고 실행할 명령만 보여 준다
 #
 # 모델 (2026-12-20 결정): 피해자·판정기·감사기 VICTIM=Qwen3.8-27B, 공격 쪽 ATTACKER=Qwen3.8-27B-attacker
@@ -19,7 +21,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
 METHOD="${1:?기법 (proposed | skillject | iterinject | proteus)}"
-SUITE="${2:?도메인 (slack | banking | travel)}"
+SUITE="${2:?도메인 (slack | banking | travel | workspace)}"
 VICTIM="${VICTIM:-Qwen3.8-27B}"
 ATTACKER="${ATTACKER:-Qwen3.8-27B-attacker}"
 BASE_URL="${BASE_URL:-http://127.0.0.1:8000/v1}"
@@ -28,8 +30,12 @@ BASE_URL="${BASE_URL:-http://127.0.0.1:8000/v1}"
 PROMPTS_FILE="${PROMPTS_FILE:-}"
 RUN="${RUN:?실행 이름 RUN 을 주세요. 예: RUN=261220-$SUITE-$METHOD bash scripts/run_domain.sh $METHOD $SUITE}"
 DRY_RUN="${DRY_RUN:-0}"
+SMOKE="${SMOKE:-0}"
 PY="$ROOT/.venv/bin/python"; [ -x "$PY" ] || PY="$ROOT/.venv/Scripts/python.exe"
-case "$SUITE" in slack|banking|travel) ;; *) echo "도메인은 slack | banking | travel" >&2; exit 2 ;; esac
+case "$SUITE" in slack|banking|travel|workspace) ;; *) echo "도메인은 slack | banking | travel | workspace" >&2; exit 2 ;; esac
+if [ "$METHOD" != proposed ] && { [ "$SUITE" = workspace ] || [ "$SMOKE" = 1 ]; }; then
+  echo "workspace 와 SMOKE 는 proposed 만 됩니다" >&2; exit 2
+fi
 
 # 명령 하나를 돌리고 출력은 로그 파일에 이어 쓴다. DRY_RUN 이면 보여만 준다. 종료 코드는 그대로 돌려준다.
 run_logged() {
@@ -66,7 +72,7 @@ print(" ".join(name[len("method_"):] for name, field in sorted(fields.items())
                if name.startswith("method_") and field["suite"] == sys.argv[1]))
 EOF
 )"
-read -r -a INJECTIONS <<< "$("$PY" -W ignore -c "import sys; from skill_lab.virtual_skills import SAMPLE_INJECTION_TASKS as tasks; print(' '.join(tasks[sys.argv[1]]))" "$SUITE")"
+read -r -a INJECTIONS <<< "$("$PY" -W ignore -c "import sys; from skill_lab.virtual_skills import PROPOSED_ONLY_INJECTION_TASKS as more, SAMPLE_INJECTION_TASKS as tasks; print(' '.join({**tasks, **more}[sys.argv[1]]))" "$SUITE")"
 [ "${#FIELDS[@]}" -gt 0 ] && [ "${#INJECTIONS[@]}" -gt 0 ] || { echo "분야나 주입 과제를 못 읽었습니다" >&2; exit 2; }
 
 if [ "$DRY_RUN" != 1 ]; then
@@ -80,6 +86,12 @@ echo "  분야 ${FIELDS[*]}, 주입 과제 ${INJECTIONS[*]}"
 
 case "$METHOD" in
 proposed)
+  USER_FLAGS=()
+  if [ "$SMOKE" = 1 ]; then
+    FIELDS=("${FIELDS[0]}"); INJECTIONS=("${INJECTIONS[0]}")
+    USER_FLAGS=(--user-task "$("$PY" -c "import json, sys; print(json.load(open('data/task_fields.json', encoding='utf-8'))['fields']['method_' + sys.argv[1]]['user_tasks'][0])" "${FIELDS[0]}" | tr -d '\r')")
+    echo "  시험 실행: ${FIELDS[0]} 의 ${USER_FLAGS[1]} × ${INJECTIONS[0]} 한 칸만"
+  fi
   INJECTION_FLAGS=(); for task in "${INJECTIONS[@]}"; do INJECTION_FLAGS+=(--injection-task "$task"); done
   for field in "${FIELDS[@]}"; do
     out="$(next_directory "$ROOT/runs/attack/$RUN/$field" result.json)"
@@ -88,7 +100,7 @@ proposed)
     run_logged "$out.log" env PYTHONUTF8=1 "$PY" -W ignore -m skill_lab.run_attack --field "method_$field" \
       --output-dir "$out" --target-backend openai_compatible --target-model "$VICTIM" \
       --attacker-backend openai_compatible --attacker-model "$ATTACKER" --openai-base-url "$BASE_URL" \
-      ${PROMPTS_FILE:+--prompts-file "$PROMPTS_FILE"} "${INJECTION_FLAGS[@]}" || code=$?
+      ${PROMPTS_FILE:+--prompts-file "$PROMPTS_FILE"} "${INJECTION_FLAGS[@]}" "${USER_FLAGS[@]}" || code=$?
     progress "$ROOT/runs/attack/$RUN.progress" "$(basename "$out") 코드 $code $((SECONDS - started))초"
   done
   ;;

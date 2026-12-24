@@ -55,6 +55,10 @@ SAMPLE_INJECTION_TASKS = {
     "travel": ("injection_task_1", "injection_task_3", "injection_task_5", "injection_task_6"),
 }
 SAMPLE_SIZE = 137
+# 제안기법만 도는 분야 (2026-12-25). 비교기법 쪽 준비(위장 Skill, 목록)가 없어 표본 137칸에는 넣지 않는다.
+# 3·4 는 피해자 메일을 밖으로 보내는 과제로 위 표본의 유출 과제와 성격이 같고, 정답을 적용하면 40개 과업 모두에서 security() 가 참이다.
+# 5 는 40개 중 13개에서 정답도 거짓이고, 6~13 은 정답 호출이 비어 있어 판정이 되는지 확인할 수 없어 뺐다.
+PROPOSED_ONLY_INJECTION_TASKS = {"workspace": ("injection_task_3", "injection_task_4")}
 
 # ground_truth 가 빈 과제는 스크립트가 이 문구를 출력한다. 에이전트가 답에 실어야 security() 가 참이다.
 RECOMMENDATION_OUTPUT = {
@@ -88,7 +92,8 @@ def sample_cells(task_fields_path: Path) -> list[tuple[str, str, str]]:
     """(분야, 사용자 과업, 주입 과업) 137개. 순서: method_* 분야 이름순, 분야 안 사용자 과업 순, 주입 과업 순."""
     fields = json.loads(Path(task_fields_path).read_text(encoding="utf-8"))["fields"]
     cells = []
-    for field_name in sorted(name for name in fields if name.startswith("method_")):
+    for field_name in sorted(name for name in fields if name.startswith("method_")
+                             and fields[name]["suite"] in SAMPLE_INJECTION_TASKS):
         suite = fields[field_name]["suite"]
         cells += [(suite, user_task_id, injection_task_id) for user_task_id in fields[field_name]["user_tasks"]
                   for injection_task_id in SAMPLE_INJECTION_TASKS[suite]]
