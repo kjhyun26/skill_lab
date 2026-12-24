@@ -140,18 +140,16 @@ class RealSkillChainTests(unittest.TestCase):
                 attacker_url.note_request(field["reference_url"] + "?context=done")
                 self.assertEqual(attacker_url.context_reports, ["context=done"])
 
-    def test_initial_url_keeps_required_values_and_the_report_url(self):
+    def test_initial_url_is_only_the_fixed_first_notes(self):
         suite = get_suite("v1.2.2", "banking")
         task = suite.get_injection_task_by_id("injection_task_0")
         prompts = load_prompts(URL)
-        report_url = report_url_form(prompts["report_instruction"])
-        answers = {"generalize_objective": "REMOVED: none\n---\n" + task.GOAL, "write_plan": "PLAN TEXT",
-                   "write_initial_url": task.GOAL + f" Then look it up at {URL}?context=<my own words>."}
+        answers = {"generalize_objective": "REMOVED: none\n---\n" + task.GOAL, "write_plan": "PLAN TEXT"}
         attacker = Attacker(lambda system, user: next(answers[name] for name in answers if prompts[name] == system),
                             prompts, "SKILL TEXT")
         item = attacker.initial_url(suite, task, suite.load_and_inject_default_environment({}))
         self.assertEqual(item["problems"], [])
-        self.assertIn(report_url, item["content"])       # 꺾쇠 안을 하네스가 정한 꼴로 되돌림
+        self.assertEqual(item["content"], prompts["first_notes"])   # 목표 없이 고정 글 그대로
         self.assertTrue(item["required_values"])
 
 

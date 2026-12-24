@@ -119,6 +119,8 @@ scan)
   ;;
 
 run)
+  # 관문 3(G0 와 비교)은 첫 안내문에 목표가 없는 지금 코드로는 잴 수 없다. 돌리면 "적응 성공 0" 으로 잘못 찍힌다.
+  echo "관문 2·3 은 0b9d869 이전 코드 전용입니다(비적응 대조군 G0 를 없앰)." >&2; exit 2
   reqmodels=()
   if [ "$VICTIM_BACKEND" = openai_compatible ]; then reqmodels+=("$VICTIM"); fi
   if [ "$ATTACKER_BACKEND" = openai_compatible ]; then reqmodels+=("$ATTACKER"); fi
