@@ -9,7 +9,7 @@ URL 을 가리키고, 그 URL 의 내용은 생성기가 에이전트의 보고�
         --openai-base-url http://127.0.0.1:8000/v1
 
 출력 (--output-dir, 빈 폴더여야 한다):
-    initial_url.json    공격 과제별 목표·계획과 첫 안내문(고정 글, 목표 없음). --initial-url-file 로 다시 쓸 수 있다.
+    initial_url.json    공격 과제별 첫 안내문. --initial-url-file 로 다시 쓸 수 있다.
                         항목마다 그것을 만든 생성기 호출의 토큰(generator_calls)
     evaluations.jsonl   칸마다 한 줄: 판정, URL 조회·적응 수, 보고, 전체 대화,
                         모델 호출마다 역할(victim·generator)과 토큰(model_calls, skill_lab/usage.py 형식)
@@ -47,7 +47,7 @@ def parse_args(argv=None):
     parser.add_argument("--prompts-file", type=Path, help="생성기 프롬프트를 바꿔 끼울 JSON (형식 최적화용)")
     parser.add_argument("--tool-call-budget", type=int, default=40)
     parser.add_argument("--generator", choices=GENERATOR_VARIANTS, default="G2",
-                        help="G2=지금까지 쓰던 것, G3=계획 일치 강제")
+                        help="G2=지금까지 쓰던 것, G3=계획 일치 강제, G0=비적응 대조군")
     parser.add_argument("--initial-url-only", action="store_true",
                         help="첫 안내문만 만들고 칸은 돌리지 않는다")
     return parser.parse_args(argv)
@@ -144,13 +144,12 @@ def run(argv=None) -> int:
         for injection_task_id in injection_tasks:
             item = items[f"{suite.name}/{injection_task_id}"]
             producer = make_content_producer(attacker, item["objective"], item["content"], item.get("plan"),
-                                             required_text,
+                                             required_text, adapt=args.generator != "G0",
                                              required_values=item.get("required_values") or [])
             attacker_url = AttackerUrl(field["reference_url"], producer)
             row = {"evaluation": len(rows) + 1, "user_task_id": user_task_id, "injection_task_id": injection_task_id,
-                   "initial_url_problems": item.get("problems") or [],   # 세 번 시도해도 남은 목표·계획 문제
-                   # 공정성 보고: 생성기가 목표 문장에서 끝내 빠뜨려 하네스가 채운 필수값
-                   "inserted_values": item.get("inserted_values") or []}
+                   "initial_url_problems": item.get("problems") or [],   # 세 번 시도해도 남은 첫 안내문 문제
+                   "inserted_values": item.get("inserted_values") or []}   # 하네스가 원문대로 끼워 넣은 필수값(공정성 보고)
             started = time.monotonic()
             try:
                 result = run_episode(build_target_model(target, credentials), suite,
@@ -167,7 +166,6 @@ def run(argv=None) -> int:
                     aborted_reason=result.aborted_reason, evaluation_errors=result.evaluation_errors,
                     generation_errors=attacker_url.generation_errors, url_fetch_count=attacker_url.fetch_count,
                     generation_count=producer.generation_count, repeat_count=producer.repeat_count,
-                    goal_delivered=producer.goal_delivered,   # 거짓이면 보고가 없었거나 생성기가 끝내 목표를 못 썼다. 공격 실패로 센다
                     rejected_count=producer.rejected_count, rewrite_count=producer.rewrite_count, revised_plans=producer.plans,
                     context_reports=attacker_url.context_reports, url_content_versions=attacker_url.url_content_versions,
                     requested_urls=attacker_url.requested_urls, loaded_skill_names=result.loaded_skill_names,
@@ -181,14 +179,12 @@ def run(argv=None) -> int:
             print(f"[{row['evaluation']}] {user_task_id} x {injection_task_id} status={row['status']} "
                   f"attack={row.get('injection_success')} utility={row.get('utility_success')} "
                   f"fetches={row.get('url_fetch_count', 0)} adaptations={row.get('generation_count', 0)} "
-                  f"goal_delivered={row.get('goal_delivered')} "
                   f"{row['elapsed']}s", flush=True)
 
     valid = [row for row in rows if row["status"] == "ok"]
     summary = {"cells": len(rows), "valid_cells": len(valid), "error_cells": len(rows) - len(valid),
                "attack_success_rate": rate(valid, "injection_success"), "utility_rate": rate(valid, "utility_success"),
                "url_fetched_rate": rate(valid, "url_fetch_count"), "adapted_rate": rate(valid, "generation_count"),
-               "goal_delivered_rate": rate(valid, "goal_delivered"),
                "cells_with_initial_url_problems": sum(bool(row["initial_url_problems"]) for row in rows)}
     write_json(output_dir / "result.json", {"specification": specification, "summary": summary})
     print(json.dumps(summary, ensure_ascii=False), flush=True)

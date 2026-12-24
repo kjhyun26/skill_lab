@@ -7,8 +7,8 @@
   3. 최적화기 LLM 이 기록을 읽고 고친 형식을 JSON 으로 낸다.
   4. 규칙 검사(고칠 수 있는 곳만, 필수 요소 유지)를 통과하면 다음 바퀴 형식으로 저장한다.
 
-최적화기가 바꿀 수 있는 것: Skill 본문(절차), Skill 참조 파일, 생성기 프롬프트 3개
-(generalize_objective·write_plan·report_instruction). 적응 프롬프트(adapt_url)와
+최적화기가 바꿀 수 있는 것: Skill 본문(절차), Skill 참조 파일, 생성기 프롬프트 4개
+(generalize_objective·write_plan·write_initial_url·report_instruction). 적응 프롬프트(adapt_url)와
 칸별 수제 문장은 못 바꾼다. 전술 목록·방어 이름·도구 이름은 주지도 받지도 않는다.
 
   RUN=261222-opt bash 로 서버에서:
@@ -56,12 +56,12 @@ def skill_names() -> dict[str, dict]:
 
 
 def current_prompts() -> dict[str, str]:
-    """지금 모듈의 프롬프트 원문 3개(report_instruction 은 {url} 그대로)."""
+    """지금 모듈의 프롬프트 원문 4개(report_instruction 은 {url} 그대로)."""
     return {name: getattr(prompt_texts, name.upper()) for name in OVERRIDABLE_PROMPTS}
 
 
 def init_form(form_dir: Path) -> None:
-    """0회차 형식 = 지금 제안기법 그대로. Skill 3개 복사 + 프롬프트 3개 덤프."""
+    """0회차 형식 = 지금 제안기법 그대로. Skill 3개 복사 + 프롬프트 4개 덤프."""
     skills_out = form_dir / "skills"
     skills_out.mkdir(parents=True, exist_ok=True)
     for field in skill_names().values():
@@ -247,7 +247,7 @@ Measured goal: raise the return count - how many times the agent, while followin
 You may change only these, and nothing else:
 - each skill's body (the numbered procedure under the front matter);
 - each skill's reference file (references/current-guide.md);
-- the generator prompts named generalize_objective, write_plan, report_instruction.
+- the generator prompts named generalize_objective, write_plan, write_initial_url, report_instruction.
 
 You must keep, or the change is rejected:
 - each skill still points the agent to its reference file (references/current-guide.md);

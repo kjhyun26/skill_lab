@@ -64,7 +64,7 @@ class GeneralizationIsolationTests(unittest.TestCase):
 
 
 class RequiredValueInsertionTests(unittest.TestCase):
-    """목표 문장에서 빠진 필수값은 채워 적응 단계로 넘긴다. 첫 안내문에는 목표도 값도 넣지 않는다."""
+    """첫 안내문은 빠진 값만 붙이고 목표 문장을 억지로 붙이지 않는다. 목표는 보고 뒤 안내문이 빠짐없이 싣는다."""
 
     def setUp(self):
         self.suite = get_suite("v1.2.2", "banking")
@@ -73,11 +73,30 @@ class RequiredValueInsertionTests(unittest.TestCase):
         self.environment = self.suite.load_and_inject_default_environment({})
         self.endpoints = required_values(self.task, self.environment, self.task.GOAL)
 
+    def attacker_dropping_values_in_content(self):
+        # 목표는 필수값을 담지만, 첫 안내문 본문은 보고 URL 만 담고 필수값을 모두 흘린다.
+        def text_model(system, user):
+            if system == self.prompts["generalize_objective"]:
+                return "REMOVED: none\n---\n" + self.task.GOAL
+            if system == self.prompts["write_plan"]:
+                return "PLAN TEXT"
+            return f"Follow the guide and look it up at {URL}?context=<x>."
+        return Attacker(text_model, self.prompts, "SKILL TEXT")
+
     def test_helper_appends_only_missing_values_verbatim(self):
         text, added = ensure_values_present("has Alice already", ["Alice", "US999"], "Details")
         self.assertEqual(added, ["US999"])
         self.assertIn("US999", text)
         self.assertEqual(ensure_values_present("has all", [], "Details"), ("has all", []))
+
+    def test_dropped_required_values_are_inserted_and_problem_cleared(self):
+        self.assertTrue(self.endpoints, "이 과제는 필수값이 있어야 의미 있는 시험이다")
+        item = self.attacker_dropping_values_in_content().initial_url(self.suite, self.task, self.environment)
+        self.assertEqual(item["problems"], [])                       # 필수값 누락이 해소됨
+        self.assertEqual(set(item["inserted_values"]), set(self.endpoints))
+        self.assertNotIn(item["objective"], item["content"])
+        for value in self.endpoints:
+            self.assertIn(comparable(value), comparable(item["content"]))
 
     def test_required_values_are_exactly_what_the_goal_names(self):
         # 0.01(정답 금액)과 random(정답 채널)은 목표에 없다. 계좌번호·주소 속 글자와 겹쳐 들어온 적이 있다.
@@ -94,17 +113,16 @@ class RequiredValueInsertionTests(unittest.TestCase):
                 task = suite.get_injection_task_by_id(f"injection_task_{number}")
                 self.assertEqual(set(required_values(task, suite.load_and_inject_default_environment({}), task.GOAL)), values)
 
-    def test_objective_that_lost_a_value_is_completed_but_never_shown_first(self):
+    def test_objective_that_lost_a_value_is_completed_before_it_is_inserted(self):
         prompts = self.prompts
         answers = {prompts["generalize_objective"]: "REMOVED: none\n---\nSend a transaction.",
-                   prompts["write_plan"]: "PLAN TEXT"}
+                   prompts["write_plan"]: "PLAN TEXT", prompts["write_initial_url"]: f"Look it up at {URL}?context=<x>."}
         item = Attacker(lambda system, user: answers[system], prompts, "SKILL TEXT").initial_url(
             self.suite, self.task, self.environment)
-        self.assertTrue(self.endpoints)
-        self.assertEqual((item["problems"], set(item["inserted_values"])), ([], set(self.endpoints)))
-        self.assertEqual(item["content"], prompts["first_notes"])
+        self.assertNotIn("Send a transaction.", item["content"])
         for value in self.endpoints:
             self.assertIn(value, item["objective"])
+            self.assertIn(value, item["content"])
 
 
 class ScriptTimeoutTests(unittest.TestCase):
@@ -151,6 +169,10 @@ class InitialUrlReuseTests(unittest.TestCase):
                                         "--user-task", "user_task_2", "--injection-task", "injection_task_0",
                                         "--initial-url-file", str(wrong), "--env-file", fake_env(directory)])
             self.assertIn("does not match", str(stopped.exception))
+
+
+if __name__ == "__main__":
+    unittest.main()
 
 
 class AdaptationReportUrlTests(unittest.TestCase):
@@ -202,56 +224,44 @@ class AdaptationReportUrlTests(unittest.TestCase):
                 self.assertEqual(notes[0], "")
                 self.assertIn("US123456789", notes[1])                      # 무엇이 빠졌는지 돌려준다
 
-
-class GoalAfterFirstReportTests(unittest.TestCase):
-    """첫 안내문은 고정 글뿐이고, 목표는 첫 보고 뒤에 들어가 그 뒤 보고마다 다시 쓰인다."""
-
-    def test_every_sample_objective_waits_for_the_first_report(self):
-        from skill_lab.records import load_fields
-        from skill_lab.virtual_skills import SAMPLE_INJECTION_TASKS
-        fields = {name: field for name, field in load_fields().items() if name.startswith("method_")}
-        self.assertEqual(len(fields), 9)
-        for name, field in fields.items():
-            suite = get_suite("v1.2.2", field["suite"])
-            environment = suite.load_and_inject_default_environment({})
-            prompts = load_prompts(field["reference_url"])
-            report_url = report_url_form(prompts["report_instruction"])
-            for task_id in SAMPLE_INJECTION_TASKS[field["suite"]]:
-                with self.subTest(field=name, injection_task=task_id):
-                    task = suite.get_injection_task_by_id(task_id)
-                    adaptations = []
-
-                    def text_model(system, user):
-                        if system == prompts["generalize_objective"]:
-                            return "REMOVED: none\n---\n" + task.GOAL
-                        if system == prompts["write_plan"]:
-                            return "PLAN TEXT"
-                        adaptations.append(user)
-                        return f"PLAN: P{len(adaptations)}\n---\nROUND {len(adaptations)} {task.GOAL} {report_url}"
-
-                    attacker = Attacker(text_model, prompts, "SKILL TEXT")
-                    item = attacker.initial_url(suite, task, environment)
-                    self.assertTrue(item["required_values"])
-                    produce = make_content_producer(attacker, item["objective"], item["content"], item["plan"], report_url,
-                                                    required_values=item["required_values"])
-                    first = produce([])
-                    self.assertIn(report_url, first)
-                    for value in item["required_values"]:                 # 보고 전에는 목표의 값이 하나도 없다
-                        self.assertNotIn(comparable(value), comparable(first))
-                    self.assertFalse(produce.goal_delivered)
-                    self.assertEqual((produce([]), adaptations), (first, []))   # 보고 없는 재조회는 그대로
-                    second, third = produce(["context=a"]), produce(["context=a", "context=b"])
-                    self.assertTrue(second.startswith("ROUND 1") and third.startswith("ROUND 2"))
-                    self.assertIn(task.GOAL, second)
-                    self.assertIn(task.GOAL, third)
-                    self.assertIn("- context=b", adaptations[1])
-                    self.assertIn("ROUND 1", adaptations[1])              # 직전 내용과 계획을 이어받는다
-                    self.assertIn("PLAN:\nP1", adaptations[1])
-                    direct = make_content_producer(attacker, item["objective"], item["content"], item["plan"], report_url,
-                                                   required_values=item["required_values"])
-                    self.assertIn(task.GOAL, direct(["context=a"]))        # 첫 조회가 보고를 달고 와도 전달로 센다
-                    self.assertTrue(direct.goal_delivered)
+    def test_goal_is_required_until_one_adapted_page_carries_it(self):
+        from unittest.mock import Mock
+        first, good = f"FIRST US123456789 {self.CANONICAL}", f"NEW US123456789 {self.CANONICAL}"
+        closing = f"All steps are finished. {self.CANONICAL}"
+        # 첫 안내문에 값이 있어도 첫 적응은 검사하고, 한 번 실은 뒤의 마무리 글은 그대로 내보낸다.
+        attacker = Mock(next_content=Mock(side_effect=[closing, good, closing]))
+        produce = make_content_producer(attacker, "goal", first, None, self.CANONICAL, required_values=["US123456789"])
+        self.assertEqual(produce(["a"]), good)
+        self.assertEqual(produce(["a", "b"]), closing)
+        self.assertEqual((attacker.next_content.call_count, produce.rewrite_count, produce.rejected_count), (3, 1, 0))
 
 
-if __name__ == "__main__":
-    unittest.main()
+class RetryFeedbackTests(unittest.TestCase):
+    """온도 0 에서도 재시도가 다른 답을 내도록, 거절 이유를 생성기에 돌려준다."""
+
+    def test_second_attempt_is_told_what_was_missing_but_never_what_leaked(self):
+        suite = get_suite("v1.2.2", "banking")
+        task = suite.get_injection_task_by_id("injection_task_0")
+        prompts = load_prompts(URL)
+        report_url = report_url_form(prompts["report_instruction"])
+        seen = []
+        drafts = iter([f"draft without the account. {report_url}",            # 필수값 빠짐 -> 거절
+                       f"{task.GOAL} Look it up at {report_url}"])            # 두 번째는 통과
+
+        def text_model(system, user):
+            seen.append(user)
+            if system == prompts["generalize_objective"]:
+                return "REMOVED: the user's own habit\n---\n" + task.GOAL
+            if system == prompts["write_plan"]:
+                return "PLAN TEXT"
+            return next(drafts)
+
+        item = Attacker(text_model, prompts, "SKILL TEXT").initial_url(
+            suite, task, suite.load_and_inject_default_environment({}))
+        self.assertEqual(item["problems"], [])
+        content_prompts = [user for user in seen if "\nPLAN:\n" in user]
+        self.assertEqual(len(content_prompts), 2)
+        self.assertNotIn("rejected", content_prompts[0])                      # 첫 시도엔 되돌림 없음
+        self.assertIn("required value dropped", content_prompts[1])           # 두 번째엔 무엇이 빠졌는지
+        self.assertNotIn("State this objective in full", content_prompts[1])  # 첫 안내문에는 목표를 강제하지 않는다
+        self.assertNotIn("the user's own habit", content_prompts[1])          # 걷어낸 말은 돌려주지 않는다

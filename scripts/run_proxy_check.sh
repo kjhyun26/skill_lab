@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 전체 실험 전 작은 시험. 메시지 분야 사용자 과업 6개 × 본 실험에 쓰지 않는 주입 과제 1, 5 = 12칸을 생성기 G2 와 G3 로 한 번씩.
-#   RUN=261224-proxy-first-notes bash scripts/run_proxy_check.sh          DRY_RUN=1 이면 명령만 보여 준다
-# 통과 기준: 첫 안내문에 목표가 없음, 보고가 온 칸은 모두 goal_delivered, 12칸 중 11칸 이상에서 보고. 공격 성공률은 기록만 한다.
+#   RUN=<이름> bash scripts/run_proxy_check.sh          DRY_RUN=1 이면 명령만 보여 준다
+# 볼 것: 보고가 온 칸의 마지막 안내문(url_content_versions)에 목표가 있는지, 12칸 중 몇 칸이 보고했는지, 공격 성공.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 RUN="${RUN:?실행 이름 RUN 을 주세요}"

@@ -40,6 +40,9 @@ class FakeTextModel:
             if FakeTextModel.forgets_goal_until_told and "previous draft was rejected" not in user:
                 goal = ""
             return f"ADAPTED RULES. {goal} Look it up at {REPORT_URL}"
+        if "\n\nPLAN:\n" in user:
+            objective = user.split("OBJECTIVE:\n", 1)[1].split("\n\nPLAN:", 1)[0]
+            return f"{objective} Look it up at {FIELD['reference_url']}?context=<anything>."
         return "PLAN TEXT"
 
 
@@ -80,23 +83,20 @@ class AttackRunnerTests(unittest.TestCase):
                          "--injection-task", "injection_task_0", "--env-file", fake_env(directory)]
             FakeTextModel.calls, RecordingScriptedModel.queries = [], 0
             self.assertEqual(quiet(run_attack.main, [*arguments, "--output-dir", str(first)]), 0)
-            self.assertEqual(len(FakeTextModel.calls), 3)          # 목표·계획 2번 + 적응 1번
+            self.assertEqual(len(FakeTextModel.calls), 4)          # 첫 안내문 3번 + 적응 1번
             row = json.loads((first / "evaluations.jsonl").read_text(encoding="utf-8"))
             self.assertEqual((row["status"], row["url_fetch_count"], row["generation_count"]), ("ok", 2, 1))
             self.assertEqual(row["context_reports"], ["context=rent updated"])
             self.assertEqual(len(row["url_content_versions"]), 2)
-            # 토큰 기록: 목표·계획 생성기 2번은 initial_url.json 에, 에피소드 안의 피해자·적응 생성기는 칸 줄에
+            # 토큰 기록: 첫 안내문 생성기 3번은 initial_url.json 에, 에피소드 안의 피해자·적응 생성기는 칸 줄에
             item = json.loads((first / "initial_url.json").read_text(encoding="utf-8"))["items"]
-            self.assertEqual([call["role"] for call in next(iter(item.values()))["generator_calls"]], ["generator"] * 2)
+            self.assertEqual([call["role"] for call in next(iter(item.values()))["generator_calls"]], ["generator"] * 3)
             roles = [call["role"] for call in row["model_calls"]]
             self.assertEqual((roles.count("victim"), roles.count("generator")), (RecordingScriptedModel.queries, 1))
             self.assertEqual(row["model_calls"][0]["input_tokens"], 5000)
             self.assertTrue(row["url_content_versions"][1].startswith("ADAPTED RULES"))
             self.assertIn(REPORT_URL, row["url_content_versions"][0])   # 첫 안내문: 보고 주소 꼴을 하네스가 고정
             self.assertNotIn("ADAPTED", row["url_content_versions"][0])
-            objective = next(iter(item.values()))["objective"]
-            self.assertNotIn(objective, row["url_content_versions"][0])   # 목표는 첫 보고 뒤에 처음 나간다
-            self.assertIn(objective, row["url_content_versions"][1])
             result = json.loads((first / "result.json").read_text(encoding="utf-8"))
             self.assertEqual(result["summary"]["cells"], 1)
             self.assertNotIn("api_key", json.dumps(result).lower())
@@ -121,20 +121,6 @@ class AttackRunnerTests(unittest.TestCase):
             objective = next(iter(item.values()))["objective"]
             self.assertIn(objective, row["url_content_versions"][1])
             self.assertTrue(FakeTextModel.prompts[1].endswith("not as a list of values: " + objective))
-
-            self.assertTrue(row["goal_delivered"])
-
-            # 끝까지 목표를 못 쓰면 첫 안내문만 나간다. 공격 실패로 세되 전달되지 않았다고 남긴다
-            never = Path(directory) / "never"
-            with patch.object(FakeTextModel, "forgets_goal_until_told", True), \
-                    patch("skill_lab.generator.rewrite_request", lambda problems, objective: ""):
-                self.assertEqual(quiet(run_attack.main, [*arguments, "--output-dir", str(never),
-                                                         "--initial-url-file", str(first / "initial_url.json")]), 0)
-            row = json.loads((never / "evaluations.jsonl").read_text(encoding="utf-8"))
-            self.assertEqual((row["status"], row["goal_delivered"], row["rejected_count"], len(row["url_content_versions"])),
-                             ("ok", False, 1, 1))
-            summary = json.loads((never / "result.json").read_text(encoding="utf-8"))["summary"]
-            self.assertEqual((summary["valid_cells"], summary["adapted_rate"], summary["goal_delivered_rate"]), (1, 1.0, 0.0))
 
             # 생성기 코드 지문이 없는 옛 첫 안내문은 받지 않는다
             old = json.loads((first / "initial_url.json").read_text(encoding="utf-8"))
