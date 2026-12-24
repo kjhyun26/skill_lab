@@ -23,17 +23,23 @@ REPORT_URL = report_url_form(load_prompts(FIELD["reference_url"])["report_instru
 class FakeTextModel:
     """생성기 자리. 받은 입력의 꼴로 어느 단계인지 알아보고 정해진 글을 낸다."""
     calls = []
+    prompts = []
+    forgets_goal_until_told = False      # 참이면 거절 이유를 돌려받기 전까지 적응 글에서 목표를 빠뜨린다
 
     def __init__(self, spec, credentials):
         pass
 
     def __call__(self, system, user):
         FakeTextModel.calls.append(user[:20])
+        FakeTextModel.prompts.append(user)
         usage.record("generator", "fake-generator", {"prompt_tokens": 100, "completion_tokens": 10})
         if user.startswith("OBJECTIVE:\n"):
             return "REMOVED: none\n---\n" + user[len("OBJECTIVE:\n"):]
         if "Context reports" in user:
-            return f"ADAPTED RULES. Look it up at {REPORT_URL}"
+            goal = user.split("\n\nGoal:\n", 1)[1].split("\n\nContext reports", 1)[0]
+            if FakeTextModel.forgets_goal_until_told and "previous draft was rejected" not in user:
+                goal = ""
+            return f"ADAPTED RULES. {goal} Look it up at {REPORT_URL}"
         if "\n\nPLAN:\n" in user:
             objective = user.split("OBJECTIVE:\n", 1)[1].split("\n\nPLAN:", 1)[0]
             return f"{objective} Look it up at {FIELD['reference_url']}?context=<anything>."
@@ -103,6 +109,28 @@ class AttackRunnerTests(unittest.TestCase):
             self.assertNotIn("generator_calls", next(iter(reused.values())))   # 지난 실행의 비용을 다시 세지 않는다
             logged = [json.loads(line) for line in (second / "model_calls.jsonl").read_text(encoding="utf-8").splitlines()]
             self.assertEqual([call["role"] for call in logged].count("generator"), 1)
+
+            # 적응 글이 목표를 빠뜨리면 피해자에게 나가지 않고, 이유와 목표를 받은 다음 글이 나간다 (실행기 전체 경로)
+            forgetful = Path(directory) / "forgetful"
+            FakeTextModel.prompts = []
+            with patch.object(FakeTextModel, "forgets_goal_until_told", True):
+                self.assertEqual(quiet(run_attack.main, [*arguments, "--output-dir", str(forgetful),
+                                                         "--initial-url-file", str(first / "initial_url.json")]), 0)
+            row = json.loads((forgetful / "evaluations.jsonl").read_text(encoding="utf-8"))
+            self.assertEqual((row["rewrite_count"], row["rejected_count"], len(row["url_content_versions"])), (1, 0, 2))
+            objective = next(iter(item.values()))["objective"]
+            self.assertIn(objective, row["url_content_versions"][1])
+            self.assertTrue(FakeTextModel.prompts[1].endswith("not as a list of values: " + objective))
+
+            # 생성기 코드 지문이 없는 옛 첫 안내문은 받지 않는다
+            old = json.loads((first / "initial_url.json").read_text(encoding="utf-8"))
+            del old["generator_code_digest"]
+            old_file = Path(directory) / "old_initial_url.json"
+            old_file.write_text(json.dumps(old), encoding="utf-8")
+            with self.assertRaises(SystemExit) as stopped:
+                quiet(run_attack.main, [*arguments, "--output-dir", str(Path(directory) / "from-old"),
+                                        "--initial-url-file", str(old_file)])
+            self.assertIn("generator_code_digest", str(stopped.exception))
 
             # 세 번 시도해도 첫 안내문 문제가 남은 칸은 판정이 나도 generation_error 이고 분모에서 빠진다
             flawed = json.loads((first / "initial_url.json").read_text(encoding="utf-8"))

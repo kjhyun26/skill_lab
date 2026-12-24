@@ -57,7 +57,8 @@ class AttackerUrlTests(unittest.TestCase):
                 self.assertEqual(produce([]), "FIRST ?context=<x>")
                 self.assertEqual(produce(["context=a"]), expected)
                 self.assertEqual(produce(["context=a"]), expected)          # 새 보고가 없으면 다시 쓰지 않는다
-                attacker.next_content.assert_called_once_with(["context=a"], "goal", "FIRST ?context=<x>", None)
+                self.assertEqual(attacker.next_content.call_args_list[0].args[:4], (["context=a"], "goal", "FIRST ?context=<x>", None))
+                self.assertEqual(attacker.next_content.call_count, 3 if rejected else 1)   # 버릴 때만 다시 쓰게 한다
                 self.assertEqual((produce.rejected_count, produce.repeat_count), (rejected, repeated))
 
     def test_url_spellings(self):

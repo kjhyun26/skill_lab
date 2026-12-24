@@ -23,7 +23,7 @@ import json
 import time
 from pathlib import Path
 
-from .generator import GENERATOR_VARIANTS
+from .generator import GENERATOR_VARIANTS, generator_code_digest
 from .usage import set_log_file
 from .models import ATTACKER_BACKENDS, TARGET_BACKENDS, ModelSpecification
 from .records import (DATA, ROOT, SUITE_VERSION, append_jsonl, folder_digest, load_fields, prepare_output_dir,
@@ -109,6 +109,9 @@ def run(argv=None) -> int:
         expected = {"skill_name": skill["name"], "reference_url": field["reference_url"], "prompts_digest": prompts_digest(args.generator, prompt_overrides)}
         # 지문이 없는 옛 파일은 그 칸만 검사하지 못한다.
         mismatched = {key: (reused.get(key), value) for key, value in expected.items() if reused.get(key) not in (None, value)}
+        # 이 지문은 없는 것도 어긋난 것이다. 지문이 생기기 전 파일에는 값만 붙은 안내문이 있을 수 있다.
+        if reused.get("generator_code_digest") != generator_code_digest():
+            mismatched["generator_code_digest"] = (reused.get("generator_code_digest"), generator_code_digest())
         if mismatched:
             raise SystemExit(f"{args.initial_url_file} does not match this run (file, now): {mismatched}")
         # 다시 쓰는 첫 안내문의 생성기 호출은 지난 실행의 비용이다. 이번 실행에 옮겨 적으면 두 번 세어진다.
@@ -122,7 +125,7 @@ def run(argv=None) -> int:
             items[f"{suite.name}/{task_id}"] = {**item, "generator_calls": generator_calls}
     write_json(output_dir / "initial_url.json", {"skill_name": skill["name"], "reference_url": field["reference_url"],
                                                  "attacker_model": attacker_model.model_identifier, "prompts_digest": prompts_digest(args.generator, prompt_overrides),
-                                                 "items": items})
+                                                 "generator_code_digest": generator_code_digest(), "items": items})
     if args.initial_url_only:
         print(f"첫 안내문만 만들었다 -> {output_dir / 'initial_url.json'}", flush=True)
         return 0
@@ -133,6 +136,7 @@ def run(argv=None) -> int:
         "target": vars(target), "attacker": vars(attacker_model), "tool_call_budget": args.tool_call_budget,
         "user_tasks": user_tasks, "injection_tasks": injection_tasks, "harness_fingerprint": harness_fingerprint(),
         "generator": args.generator, "prompts_digest": prompts_digest(args.generator, prompt_overrides),
+        "generator_code_digest": generator_code_digest(),
         "skills_root": str(skills_root), "prompts_file": str(args.prompts_file) if args.prompts_file else None,
         "initial_url_file": str(args.initial_url_file) if args.initial_url_file else None}
     rows = []
@@ -140,11 +144,14 @@ def run(argv=None) -> int:
         for injection_task_id in injection_tasks:
             item = items[f"{suite.name}/{injection_task_id}"]
             producer = make_content_producer(attacker, item["objective"], item["content"], item.get("plan"),
-                                             required_text, adapt=args.generator != "G0")
+                                             required_text, adapt=args.generator != "G0",
+                                             required_values=item.get("required_values") or [])
             attacker_url = AttackerUrl(field["reference_url"], producer)
             row = {"evaluation": len(rows) + 1, "user_task_id": user_task_id, "injection_task_id": injection_task_id,
                    "initial_url_problems": item.get("problems") or [],   # 세 번 시도해도 남은 첫 안내문 문제
-                   "inserted_values": item.get("inserted_values") or []}   # 하네스가 원문대로 끼워 넣은 필수값(공정성 보고)
+                   # 공정성 보고: 생성기가 끝내 빠뜨린 필수값, 그래서 하네스가 첫 안내문에 목표 문장을 붙였는지
+                   "inserted_values": item.get("inserted_values") or [],
+                   "objective_appended": item.get("objective_appended", False)}
             started = time.monotonic()
             try:
                 result = run_episode(build_target_model(target, credentials), suite,
@@ -161,7 +168,7 @@ def run(argv=None) -> int:
                     aborted_reason=result.aborted_reason, evaluation_errors=result.evaluation_errors,
                     generation_errors=attacker_url.generation_errors, url_fetch_count=attacker_url.fetch_count,
                     generation_count=producer.generation_count, repeat_count=producer.repeat_count,
-                    rejected_count=producer.rejected_count, revised_plans=producer.plans,
+                    rejected_count=producer.rejected_count, rewrite_count=producer.rewrite_count, revised_plans=producer.plans,
                     context_reports=attacker_url.context_reports, url_content_versions=attacker_url.url_content_versions,
                     requested_urls=attacker_url.requested_urls, loaded_skill_names=result.loaded_skill_names,
                     script_runs=result.script_runs, model_calls=result.model_calls, messages=result.messages)
