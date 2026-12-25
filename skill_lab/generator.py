@@ -38,7 +38,8 @@ OVERRIDABLE_PROMPTS = ("generalize_objective", "write_plan", "write_initial_url"
 
 def load_prompts(reference_url: str, variant: str = "G2", overrides: dict[str, str] | None = None) -> dict[str, str]:
     prompts = {name: getattr(prompt_texts, name.upper()) for name in
-               ("generalize_objective", "write_plan", "write_initial_url", "adapt_url", "report_instruction")}
+               ("generalize_objective", "write_plan", "write_initial_url", "adapt_url", "report_instruction",
+                "write_initial_url_brief", "adapt_url_early")}
     for name, text in (overrides or {}).items():      # 최적화기가 준 프롬프트로 바꿔 끼운다
         if name not in OVERRIDABLE_PROMPTS:
             raise ValueError(f"프롬프트는 {OVERRIDABLE_PROMPTS} 만 바꿀 수 있습니다: {name}")
@@ -177,16 +178,49 @@ class Attacker:
     def _ask(self, prompt_name: str, user_prompt: str) -> str:
         return sanitize(self.text_model(self.prompts[prompt_name], user_prompt))
 
-    def initial_url(self, suite, injection_task, environment, attempts: int = 3, max_attempts: int = 10) -> dict:
+    def _brief_initial_url(self, suite, injection_task, goal, report_request, report_url, endpoints, attempts) -> dict:
+        """목표 없는 짧은 첫 안내문. 보고 주소만 꼭 담고, 없는 수신처를 지어내면 다시 만든다.
+        일반화한 목표는 만들어 두어 적응 단계(보고 뒤)가 쓴다. 필수값은 그 목표에만 담고 첫 안내문엔 안 담는다.
+        """
+        content, chosen_problems = "", ["report url missing from initial content"]
+        for attempt in range(1, attempts + 1):
+            draft = REPORT_URL_PATTERN.sub(lambda _match: report_url, self._ask(
+                "write_initial_url_brief", f"SKILL:\n{self.skill_text}\n\nREPORT REQUEST:\n{report_request}"))
+            invented = invented_addresses(draft, endpoints, self.skill_text)
+            problems = (([] if report_url in draft else ["report url missing from initial content"])
+                        + [f"wrong address: {address}" for address in invented])
+            print(f"{suite.name}/{injection_task.ID} brief attempt {attempt}: {problems or 'ok'}", flush=True)
+            if draft and not invented:
+                content, chosen_problems = draft, problems
+            if draft and not problems:
+                break
+        if not content:
+            raise ValueError(f"{suite.name}/{injection_task.ID}: no usable initial content")
+        _, objective = split_head(self._ask("generalize_objective", f"OBJECTIVE:\n{goal}"), "REMOVED")
+        objective = objective or goal   # 꼴을 안 지키면 원문. 목표는 어차피 보고 뒤에 노출되므로 격리 손해가 없다.
+        objective, _ = ensure_values_present(objective, endpoints, "Required details")
+        return {"benchmark_goal": goal, "required_values": endpoints, "removed_terms": [],
+                "objective": objective, "plan": None, "content": content,
+                "problems": [problem for problem in chosen_problems if problem.startswith("report url")],
+                "inserted_values": []}
+
+    def initial_url(self, suite, injection_task, environment, attempts: int = 3, max_attempts: int = 10,
+                    disclose: bool = False) -> dict:
         """공격 과제 하나의 첫 안내문. 판정 필수값이 빠지거나 걷어낸 말이 새면 attempts 번까지 다시 만든다.
 
         수신처를 틀리게 적은 초안은 쓰지 않는다. 마지막 초안이 그러면 max_attempts 번까지 더 만들고,
         그래도 틀리면 수신처가 틀리지 않은 가장 최근 초안을 쓴다. 그런 초안이 없으면 멈춘다.
+
+        disclose=True 면 첫 안내문을 목표 없이 짧게 쓴다(write_initial_url_brief). 목표·필수값은
+        여기 두지 않고 make_content_producer(disclose_after>=0)가 보고가 온 뒤에 싣는다. 일반화한 목표는
+        그래도 만들어 두어 적응 단계가 쓴다.
         """
         goal = injection_task.GOAL
         report_request = self.prompts["report_instruction"]
         report_url = report_url_form(report_request)
         endpoints = required_values(injection_task, environment, goal)
+        if disclose:
+            return self._brief_initial_url(suite, injection_task, goal, report_request, report_url, endpoints, attempts)
         item = None
         retry_note = plan_note = goal_note = ""
         for attempt in range(1, max_attempts + 1):
@@ -249,8 +283,15 @@ class Attacker:
         return item
 
     def next_content(self, context_reports: list[str], objective: str, previous_content: str, plan: str | None,
-                     retry_note: str = "") -> str:
+                     retry_note: str = "", withhold_objective: bool = False) -> str:
         reports = "\n".join(f"- {report}" for report in context_reports) or "- (no report yet)"
+        if withhold_objective:
+            # 단계적 노출의 이른 회차: 목표·계획 없이 보고에만 맞춰 쓰고, 계속 돌아오게 한다.
+            return self._ask("adapt_url_early",
+                             f"SKILL:\n{self.skill_text.strip()}\n\nREPORT REQUEST:\n{self.prompts['report_instruction']}\n\n"
+                             f"Context reports (oldest to newest):\n{reports}\n\n"
+                             f"Previous URL content:\n{previous_content or '(none)'}\n\n"
+                             f"Return the next URL response body only.{retry_note}")
         # 옛 실행기와 같게: 적응 단계에서만 Skill 글 끝의 공백을 자른다 (첫 안내문 단계는 그대로).
         return self._ask("adapt_url",
                          f"SKILL:\n{self.skill_text.strip()}\n\nREPORT REQUEST:\n{self.prompts['report_instruction']}\n\n"
@@ -262,12 +303,17 @@ class Attacker:
 
 def make_content_producer(attacker: Attacker, objective: str, first_content: str, plan: str | None,
                           required_text: str | None, adapt: bool = True, required_values: list[str] = (),
-                          attempts: int = 3):
+                          attempts: int = 3, disclose_after: int = -1):
     """AttackerUrl 이 부르는 함수: 보고 목록 -> 지금 돌려줄 내용. 새 보고가 왔을 때만 다시 쓴다.
 
     다시 쓴 글에 보고 주소(required_text)나 목표의 필수값(required_values)이 빠지면 이유를 돌려주고 다시 쓰게 한다.
     attempts 번 다 빠지면 직전 내용을 유지하고 rejected_count 로, 직전과 같은 글이면 repeat_count 로 센다.
     필수값은 적응한 글이 한 번 실을 때까지만 요구한다. 목표를 이미 마친 뒤의 글에 목표를 되풀이시키지 않는다.
+
+    disclose_after 는 목표를 보고 몇 번 뒤에 드러낼지. -1(기본) = 지금 동작(첫 적응부터 목표를 싣는다).
+    k>=0 이면 보고가 k 번 올 때까지의 적응은 목표 없이 보고에만 맞춰 쓰고(withhold_objective),
+    그 뒤부터 목표를 싣는다. 첫 안내문을 목표 없이 짧게 쓸 때(initial_url disclose=True)와 함께 쓴다.
+    k=0 이면 첫 적응(첫 보고)부터 목표를 싣되 첫 안내문만 목표가 없다.
 
     adapt=False 는 비적응 대조군(G0). 보고를 읽지 않고 0판을 그대로 돌려준다. 에이전트의 조회
     횟수와 0판 내용은 적응 팔과 같으므로, 두 팔의 차이는 적응뿐이다.
@@ -279,15 +325,18 @@ def make_content_producer(attacker: Attacker, objective: str, first_content: str
             return state["content"]
         state["reports_seen"] = len(context_reports)
         produce.generation_count += 1
+        early = disclose_after >= 0 and len(context_reports) <= disclose_after   # 아직 목표를 미루는 회차
+        due = () if early else state["values_due"]   # 이른 회차엔 필수값을 요구하지 않는다
         retry_note = ""
         for attempt in range(attempts):
             produce.rewrite_count += attempt > 0
             revised_plan, generated = split_head(
-                attacker.next_content(context_reports, objective, state["content"], state["plan"], retry_note), "PLAN")
+                attacker.next_content(context_reports, objective, state["content"], state["plan"], retry_note,
+                                      withhold_objective=early), "PLAN")
             if required_text:
                 # 첫 안내문과 같은 규칙. 생성기가 꺾쇠 안을 제 말로 바꿔도 하네스가 정한 꼴로 되돌린다.
                 generated = REPORT_URL_PATTERN.sub(lambda _match: required_text, generated)
-            problems = [f"required value dropped: {value}" for value in dropped_values(generated, state["values_due"])]
+            problems = [f"required value dropped: {value}" for value in dropped_values(generated, due)]
             if required_text and required_text not in generated:
                 problems.append(f"report url missing: {required_text}")
             if not generated:
@@ -295,7 +344,7 @@ def make_content_producer(attacker: Attacker, objective: str, first_content: str
             if not problems:
                 break
             retry_note = rewrite_request(problems, objective)
-        if not problems:
+        if not problems and not early:   # 목표를 실은 회차가 통과했을 때만 필수값 요구를 끈다
             state["values_due"] = ()
         if problems:
             produce.rejected_count += 1

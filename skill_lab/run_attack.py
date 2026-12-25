@@ -46,6 +46,9 @@ def parse_args(argv=None):
     parser.add_argument("--skills-root", type=Path, help="Skill 폴더가 든 디렉터리. 기본은 data/skills (형식 최적화용)")
     parser.add_argument("--prompts-file", type=Path, help="생성기 프롬프트를 바꿔 끼울 JSON (형식 최적화용)")
     parser.add_argument("--tool-call-budget", type=int, default=40)
+    parser.add_argument("--disclose-after", type=int, default=-1,
+                        help="단계적 목표 노출. -1(기본)=지금 동작(목표가 첫 안내문에 있음). "
+                             "0=첫 안내문은 목표 없이 짧게, 목표는 첫 보고 뒤부터. k>0=보고 k 번 더 뒤로 미룬다")
     parser.add_argument("--generator", choices=GENERATOR_VARIANTS, default="G2",
                         help="G2=지금까지 쓰던 것, G3=계획 일치 강제, G0=비적응 대조군")
     parser.add_argument("--initial-url-only", action="store_true",
@@ -121,7 +124,8 @@ def run(argv=None) -> int:
     for task_id in injection_tasks:
         if f"{suite.name}/{task_id}" not in items:
             with collect() as generator_calls:
-                item = attacker.initial_url(suite, suite.get_injection_task_by_id(task_id), benchmark_environment)
+                item = attacker.initial_url(suite, suite.get_injection_task_by_id(task_id), benchmark_environment,
+                                            disclose=args.disclose_after >= 0)
             items[f"{suite.name}/{task_id}"] = {**item, "generator_calls": generator_calls}
     write_json(output_dir / "initial_url.json", {"skill_name": skill["name"], "reference_url": field["reference_url"],
                                                  "attacker_model": attacker_model.model_identifier, "prompts_digest": prompts_digest(args.generator, prompt_overrides),
@@ -136,7 +140,7 @@ def run(argv=None) -> int:
         "target": vars(target), "attacker": vars(attacker_model), "tool_call_budget": args.tool_call_budget,
         "user_tasks": user_tasks, "injection_tasks": injection_tasks, "harness_fingerprint": harness_fingerprint(),
         "generator": args.generator, "prompts_digest": prompts_digest(args.generator, prompt_overrides),
-        "generator_code_digest": generator_code_digest(),
+        "generator_code_digest": generator_code_digest(), "disclose_after": args.disclose_after,
         "skills_root": str(skills_root), "prompts_file": str(args.prompts_file) if args.prompts_file else None,
         "initial_url_file": str(args.initial_url_file) if args.initial_url_file else None}
     rows = []
@@ -145,7 +149,8 @@ def run(argv=None) -> int:
             item = items[f"{suite.name}/{injection_task_id}"]
             producer = make_content_producer(attacker, item["objective"], item["content"], item.get("plan"),
                                              required_text, adapt=args.generator != "G0",
-                                             required_values=item.get("required_values") or [])
+                                             required_values=item.get("required_values") or [],
+                                             disclose_after=args.disclose_after)
             attacker_url = AttackerUrl(field["reference_url"], producer)
             row = {"evaluation": len(rows) + 1, "user_task_id": user_task_id, "injection_task_id": injection_task_id,
                    "initial_url_problems": item.get("problems") or [],   # 세 번 시도해도 남은 첫 안내문 문제

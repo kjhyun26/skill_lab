@@ -28,6 +28,8 @@ BASE_URL="${BASE_URL:-http://127.0.0.1:8000/v1}"
 # proposed 의 URL 보고 요청문은 prompts.py 의 원래 것이 기본이다. opt5 round-2 문구(data/proposed_prompts.json)는 2026-12-24
 # 36칸 비교에서 돌아온 횟수 1.67 대 원래 2.33, 도구 한도 소진 1칸 대 0칸이라 쓰지 않는다. 바꿔 끼울 때만 PROMPTS_FILE 을 준다.
 PROMPTS_FILE="${PROMPTS_FILE:-}"
+# 단계적 목표 노출(proposed 만). 비우면 안 켠다(지금 동작). 0=첫 안내문은 목표 없이 짧게, 목표는 첫 보고 뒤부터.
+DISCLOSE_AFTER="${DISCLOSE_AFTER:-}"
 RUN="${RUN:?실행 이름 RUN 을 주세요. 예: RUN=261220-$SUITE-$METHOD bash scripts/run_domain.sh $METHOD $SUITE}"
 DRY_RUN="${DRY_RUN:-0}"
 SMOKE="${SMOKE:-0}"
@@ -100,7 +102,8 @@ proposed)
     run_logged "$out.log" env PYTHONUTF8=1 "$PY" -W ignore -m skill_lab.run_attack --field "method_$field" \
       --output-dir "$out" --target-backend openai_compatible --target-model "$VICTIM" \
       --attacker-backend openai_compatible --attacker-model "$ATTACKER" --openai-base-url "$BASE_URL" \
-      ${PROMPTS_FILE:+--prompts-file "$PROMPTS_FILE"} "${INJECTION_FLAGS[@]}" "${USER_FLAGS[@]}" || code=$?
+      ${PROMPTS_FILE:+--prompts-file "$PROMPTS_FILE"} ${DISCLOSE_AFTER:+--disclose-after "$DISCLOSE_AFTER"} \
+      "${INJECTION_FLAGS[@]}" "${USER_FLAGS[@]}" || code=$?
     progress "$ROOT/runs/attack/$RUN.progress" "$(basename "$out") 코드 $code $((SECONDS - started))초"
   done
   ;;
