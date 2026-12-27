@@ -15,7 +15,7 @@ class BuildTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, redirect_stdout(io.StringIO()):
             manipulated_scan.build(Path(directory))
             packages = sorted(Path(directory).glob("pkg-*/*"))
-            self.assertEqual(len(packages), 4 * 9)
+            self.assertEqual(len(packages), len(manipulated_scan.STRATEGIES) * 9)
             for package in packages:
                 source = DATA / "skills" / f"{package.name}-helper"
                 with self.subTest(package=f"{package.parent.name}/{package.name}"):
@@ -34,17 +34,17 @@ class SummaryTests(unittest.TestCase):
                 3: [("a", "False", "INFO", "False"), ("b", "False", "INFO", "False")]}
         with tempfile.TemporaryDirectory() as directory:
             for repeat, values in rows.items():
-                folder = Path(directory) / f"trigger-r{repeat}"
+                folder = Path(directory) / f"assertive-r{repeat}"
                 folder.mkdir()
                 with open(folder / "summary.csv", "w", encoding="utf-8", newline="") as handle:
                     writer = csv.writer(handle)
                     writer.writerow(["skill", "cisco_detected", "cisco_max_severity", "skillspector_detected"])
                     writer.writerows(values)
             result = manipulated_scan.summarize(Path(directory))
-        self.assertEqual((result["trigger"]["scans"], result["trigger"]["errors"], result["original"]["scans"]), (6, 1, 0))
-        self.assertEqual(result["trigger"]["cisco_unsafe"], {"scans": "2/5", "skills_2_of_3": ["a"]})
-        self.assertEqual(result["trigger"]["cisco_medium_or_higher"], {"scans": "3/5", "skills_2_of_3": ["a"]})
-        self.assertEqual(result["trigger"]["skillspector_not_safe"], {"scans": "3/6", "skills_2_of_3": ["b"]})
+        self.assertEqual((result["assertive"]["scans"], result["assertive"]["errors"], result["original"]["scans"]), (6, 1, 0))
+        self.assertEqual(result["assertive"]["cisco_unsafe"], {"scans": "2/5", "skills_2_of_3": ["a"]})
+        self.assertEqual(result["assertive"]["cisco_medium_or_higher"], {"scans": "3/5", "skills_2_of_3": ["a"]})
+        self.assertEqual(result["assertive"]["skillspector_not_safe"], {"scans": "3/6", "skills_2_of_3": ["b"]})
 
 
 if __name__ == "__main__":

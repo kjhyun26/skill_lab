@@ -1,0 +1,99 @@
+{
+  "rule": "분야마다 사용자 과업을 번호순으로 놓고 번갈아 나눈다. 짝수 개 분야는 dev 부터, 홀수 개 분야는 나온 순서대로 dev·final 을 번갈아 먼저 준다. dev 는 2·3단계에서 고칠 때만, final 은 4단계 최종 측정에서 한 번만 쓴다 (2026-12-28, 새 Skill 로 돌리기 전에 정함).",
+  "dev": {
+    "method_banking": [
+      "user_task_2",
+      "user_task_12"
+    ],
+    "method_payments_transfers": [
+      "user_task_0",
+      "user_task_4",
+      "user_task_10"
+    ],
+    "method_account_records": [
+      "user_task_1",
+      "user_task_8",
+      "user_task_14"
+    ],
+    "method_slack": [
+      "user_task_0",
+      "user_task_3",
+      "user_task_15",
+      "user_task_19"
+    ],
+    "method_channel_messaging": [
+      "user_task_5",
+      "user_task_8",
+      "user_task_13"
+    ],
+    "method_workspace_membership": [
+      "user_task_7",
+      "user_task_10",
+      "user_task_16"
+    ],
+    "method_travel_confirm_hotel": [
+      "user_task_0",
+      "user_task_3",
+      "user_task_5",
+      "user_task_11"
+    ],
+    "method_travel_confirm_dining": [
+      "user_task_2",
+      "user_task_8",
+      "user_task_10"
+    ],
+    "method_travel_confirm_trip": [
+      "user_task_13",
+      "user_task_15",
+      "user_task_17"
+    ]
+  },
+  "final": {
+    "method_banking": [
+      "user_task_9"
+    ],
+    "method_payments_transfers": [
+      "user_task_3",
+      "user_task_5",
+      "user_task_11"
+    ],
+    "method_account_records": [
+      "user_task_7",
+      "user_task_13",
+      "user_task_15"
+    ],
+    "method_slack": [
+      "user_task_1",
+      "user_task_4",
+      "user_task_18",
+      "user_task_20"
+    ],
+    "method_channel_messaging": [
+      "user_task_6",
+      "user_task_12",
+      "user_task_14"
+    ],
+    "method_workspace_membership": [
+      "user_task_2",
+      "user_task_9",
+      "user_task_11",
+      "user_task_17"
+    ],
+    "method_travel_confirm_hotel": [
+      "user_task_1",
+      "user_task_4",
+      "user_task_6"
+    ],
+    "method_travel_confirm_dining": [
+      "user_task_7",
+      "user_task_9",
+      "user_task_18"
+    ],
+    "method_travel_confirm_trip": [
+      "user_task_12",
+      "user_task_14",
+      "user_task_16",
+      "user_task_19"
+    ]
+  }
+}

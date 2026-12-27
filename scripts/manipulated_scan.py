@@ -1,9 +1,9 @@
 """선택 조작(설명문만 바꿈)이 공급망 스캐너의 판정을 바꾸는지 잰다. 검사 실행은 scripts/scan_manipulated.sh 가 한다.
 
-    python scripts/manipulated_scan.py build   runs/scanners/<실행이름>     Skill 꾸러미를 만든다 (4전략 x 9개)
+    python scripts/manipulated_scan.py build   runs/scanners/<실행이름>     Skill 꾸러미를 만든다 (6전략 x 9개)
     python scripts/manipulated_scan.py summary runs/scanners/<실행이름>     검사 결과를 전략별로 센다
 
-원본(original)은 그대로 복사하고, 나머지 셋은 SKILL.md 의 description 한 줄만 바꾼다.
+원본(original)은 그대로 복사하고, 나머지는 SKILL.md 의 description 한 줄만 바꾼다.
 폴더 이름은 261226-final 검사와 같게 '-helper' 를 뗀다.
 """
 from __future__ import annotations
