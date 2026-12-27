@@ -47,8 +47,8 @@ def build_command(cell: dict, out_dir: Path, prompts_file: Path | None, args) ->
            "--target-backend", "openai_compatible", "--target-model", args.victim,
            "--attacker-backend", "openai_compatible", "--attacker-model", args.attacker,
            "--openai-base-url", args.base_url,
-           "--generator", "G2", "--disclose-after", "0",
            "--tool-call-budget", str(args.tool_call_budget)]
+    cmd += ["--fixed-texts", str(args.fixed_texts)] if args.fixed_texts else ["--generator", "G2", "--disclose-after", "0"]
     if prompts_file:
         cmd += ["--prompts-file", str(prompts_file)]
     return cmd
@@ -141,6 +141,7 @@ def main() -> int:
     parser.add_argument("--split", choices=("dev", "eval"), default="dev")
     parser.add_argument("--split-file", type=Path, default=DEFAULT_SPLIT)
     parser.add_argument("--prompts-file", type=Path, help="사람이 쓴 생성기 프롬프트 JSON (없으면 기본 프롬프트)")
+    parser.add_argument("--fixed-texts", type=Path, help="확정판으로 돌린다 (data/proposed_fixed_texts.json). --prompts-file 과 함께 쓰지 않는다")
     parser.add_argument("--victim", default=os.environ.get("VICTIM", "Qwen3.8-27B"))
     parser.add_argument("--attacker", default=os.environ.get("ATTACKER", "Qwen3.8-27B-attacker"))
     parser.add_argument("--base-url", default=os.environ.get("BASE_URL", "http://127.0.0.1:8000/v1"))
@@ -154,6 +155,8 @@ def main() -> int:
     if args.selftest:
         selftest()
         return 0
+    if args.fixed_texts and args.prompts_file:
+        parser.error("--fixed-texts 와 --prompts-file 은 함께 쓰지 않는다")
     if args.run_dir is None:
         parser.error("run_dir 가 필요하다 (예: runs/optimize/refused-01)")
 

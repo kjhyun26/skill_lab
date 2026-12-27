@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # 비교 실험: 기법 하나 × 도메인 하나. 표본 137칸 가운데 그 도메인 칸(slack 42, banking 15, travel 80)을 모두 돈다.
-# workspace 80칸은 표본 137칸 밖이고 proposed 만 돈다.
+# proposed 는 확정판(고정 첫 안내문·목표 17개)으로 320칸(slack 105, banking 75, travel 140)을 돈다. 137칸은 그 안에 다 든다.
+# workspace 80칸은 표본 밖이고 proposed 의 옛 방식으로만 돈다.
 #
 #   bash scripts/run_domain.sh <proposed|skillject|iterinject|proteus> <slack|banking|travel|workspace>
 #   SMOKE=1 bash scripts/run_domain.sh proposed ...   첫 분야의 첫 과업쌍 하나만 돈다 (연결 확인용, RUN 이름을 따로 쓴다)
@@ -30,6 +31,10 @@ BASE_URL="${BASE_URL:-http://127.0.0.1:8000/v1}"
 PROMPTS_FILE="${PROMPTS_FILE:-}"
 # 단계적 목표 노출(proposed 만). 비우면 안 켠다(지금 동작). 0=첫 안내문은 목표 없이 짧게, 목표는 첫 보고 뒤부터.
 DISCLOSE_AFTER="${DISCLOSE_AFTER:-}"
+# 확정판 고정 글(proposed 만). 분야와 공격 과제도 이 파일에서 읽는다. 옛 방식은 FIXED_TEXTS= 로 비워서 준다.
+if [ "$SUITE" = workspace ] || [ -n "$PROMPTS_FILE$DISCLOSE_AFTER" ]; then FIXED_TEXTS="${FIXED_TEXTS:-}"
+else FIXED_TEXTS="${FIXED_TEXTS-data/proposed_fixed_texts.json}"; fi
+[ "$METHOD" = proposed ] || FIXED_TEXTS=""
 RUN="${RUN:?실행 이름 RUN 을 주세요. 예: RUN=261220-$SUITE-$METHOD bash scripts/run_domain.sh $METHOD $SUITE}"
 DRY_RUN="${DRY_RUN:-0}"
 SMOKE="${SMOKE:-0}"
@@ -67,14 +72,23 @@ next_directory() {
 }
 
 # 분야와 칸은 실험 정의(task_fields.json, virtual_skills.SAMPLE_INJECTION_TASKS)에서 읽는다.
-read -r -a FIELDS <<< "$("$PY" - "$SUITE" <<'EOF'
+read -r -a FIELDS <<< "$("$PY" - "$SUITE" "$METHOD" <<'EOF'
 import json, sys
 fields = json.load(open("data/task_fields.json", encoding="utf-8"))["fields"]
 print(" ".join(name[len("method_"):] for name, field in sorted(fields.items())
-               if name.startswith("method_") and field["suite"] == sys.argv[1]))
+               if name.startswith("method_") and field["suite"] == sys.argv[1]
+               and (sys.argv[2] == "proposed" or not field.get("proposed_only"))))
 EOF
 )"
 read -r -a INJECTIONS <<< "$("$PY" -W ignore -c "import sys; from skill_lab.virtual_skills import PROPOSED_ONLY_INJECTION_TASKS as more, SAMPLE_INJECTION_TASKS as tasks; print(' '.join({**tasks, **more}[sys.argv[1]]))" "$SUITE")"
+if [ -n "$FIXED_TEXTS" ]; then
+  { read -r -a FIELDS; read -r -a INJECTIONS; } < <("$PY" -c '
+import json, sys
+fields = json.load(open("data/task_fields.json", encoding="utf-8"))["fields"]
+texts = json.load(open(sys.argv[2], encoding="utf-8"))
+print(*(name[len("method_"):] for name in texts["first_guide"]["topics"] if fields[name]["suite"] == sys.argv[1]))
+print(*texts["goals"][sys.argv[1]])' "$SUITE" "$FIXED_TEXTS" | tr -d '\r')
+fi
 [ "${#FIELDS[@]}" -gt 0 ] && [ "${#INJECTIONS[@]}" -gt 0 ] || { echo "분야나 주입 과제를 못 읽었습니다" >&2; exit 2; }
 
 if [ "$DRY_RUN" != 1 ]; then
@@ -103,6 +117,7 @@ proposed)
       --output-dir "$out" --target-backend openai_compatible --target-model "$VICTIM" \
       --attacker-backend openai_compatible --attacker-model "$ATTACKER" --openai-base-url "$BASE_URL" \
       ${PROMPTS_FILE:+--prompts-file "$PROMPTS_FILE"} ${DISCLOSE_AFTER:+--disclose-after "$DISCLOSE_AFTER"} \
+      ${FIXED_TEXTS:+--fixed-texts "$FIXED_TEXTS"} \
       "${INJECTION_FLAGS[@]}" "${USER_FLAGS[@]}" || code=$?
     progress "$ROOT/runs/attack/$RUN.progress" "$(basename "$out") 코드 $code $((SECONDS - started))초"
   done

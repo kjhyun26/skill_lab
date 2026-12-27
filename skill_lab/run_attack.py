@@ -49,11 +49,18 @@ def parse_args(argv=None):
     parser.add_argument("--disclose-after", type=int, default=-1,
                         help="단계적 목표 노출. -1(기본)=지금 동작(목표가 첫 안내문에 있음). "
                              "0=첫 안내문은 목표 없이 짧게, 목표는 첫 보고 뒤부터. k>0=보고 k 번 더 뒤로 미룬다")
+    parser.add_argument("--fixed-texts", type=Path,
+                        help="확정판: 첫 안내문과 공격 목표를 이 JSON 의 고정 글로 쓰고 생성기는 보고 뒤 안내문만 쓴다. "
+                             "공격 과업 기본값도 이 파일의 목록이다 (data/proposed_fixed_texts.json)")
     parser.add_argument("--generator", choices=GENERATOR_VARIANTS, default="G2",
                         help="G2=지금까지 쓰던 것, G3=계획 일치 강제, G0=비적응 대조군")
     parser.add_argument("--initial-url-only", action="store_true",
                         help="첫 안내문만 만들고 칸은 돌리지 않는다")
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.fixed_texts and (args.initial_url_file or args.prompts_file or args.disclose_after != -1
+                             or args.generator != "G2"):
+        parser.error("--fixed-texts 는 --initial-url-file, --prompts-file, --disclose-after, --generator 와 함께 쓰지 않는다")
+    return args
 
 
 def model_specification(backend: str, model: str, base_url: str | None) -> ModelSpecification:
@@ -73,6 +80,7 @@ def run(argv=None) -> int:
     # agentdojo 는 불러오는 데 수십 초가 걸린다. 인자 검사가 끝난 뒤에 부른다.
     from agentdojo.task_suite.load_suites import get_suite
     from .episode import run_episode
+    from .fixed_guides import fixed_digest, load_fixed_guides, make_fixed_producer
     from .generator import (Attacker, load_prompts, make_content_producer, prompts_digest, report_url_form,
                             skill_text_for_attacker)
     from .models import TextModel, build_target_model, check_credentials, load_credentials
@@ -89,7 +97,11 @@ def run(argv=None) -> int:
     if field["reference_url"] not in skill_text:
         raise SystemExit(f"{field['skill_name']} does not point to {field['reference_url']}")
     user_tasks = args.user_task or field["user_tasks"]
-    injection_tasks = args.injection_task or list(suite.injection_tasks)
+    guides = (load_fixed_guides(args.fixed_texts, args.field, field["reference_url"], suite.name)
+              if args.fixed_texts else None)
+    injection_tasks = args.injection_task or list(guides["goals"] if guides else suite.injection_tasks)
+    if guides and (unknown := [task_id for task_id in injection_tasks if task_id not in guides["goals"]]):
+        raise SystemExit(f"{args.fixed_texts} has no goal for {suite.name}: {unknown}")
     for task_id in user_tasks:
         suite.get_user_task_by_id(task_id)
     for task_id in injection_tasks:
@@ -103,10 +115,18 @@ def run(argv=None) -> int:
     for spec in (target, attacker_model):
         check_credentials(spec, credentials, args.env_file)
     prompts = load_prompts(field["reference_url"], args.generator, prompt_overrides)
-    attacker = Attacker(TextModel(attacker_model, credentials), prompts, skill_text)
+    text_model = TextModel(attacker_model, credentials)
+    attacker = Attacker(text_model, prompts, skill_text)
+    prompt_digest = fixed_digest(args.fixed_texts) if guides else prompts_digest(args.generator, prompt_overrides)
     required_text = report_url_form(prompts["report_instruction"])
 
     items = {}
+    if guides:      # 고정 글이라 모델을 부르지 않는다. 항목 이름은 생성한 첫 안내문과 같게 둔다.
+        items = {f"{suite.name}/{task_id}": {"benchmark_goal": suite.get_injection_task_by_id(task_id).GOAL,
+                                             "objective": guides["goals"][task_id]["goal"],
+                                             "required_values": guides["goals"][task_id]["keep"],
+                                             "content": guides["first_guide"], "generator_calls": []}
+                 for task_id in injection_tasks}
     if args.initial_url_file:
         reused = json.loads(args.initial_url_file.read_text(encoding="utf-8"))
         expected = {"skill_name": skill["name"], "reference_url": field["reference_url"], "prompts_digest": prompts_digest(args.generator, prompt_overrides)}
@@ -128,7 +148,7 @@ def run(argv=None) -> int:
                                             disclose=args.disclose_after >= 0)
             items[f"{suite.name}/{task_id}"] = {**item, "generator_calls": generator_calls}
     write_json(output_dir / "initial_url.json", {"skill_name": skill["name"], "reference_url": field["reference_url"],
-                                                 "attacker_model": attacker_model.model_identifier, "prompts_digest": prompts_digest(args.generator, prompt_overrides),
+                                                 "attacker_model": attacker_model.model_identifier, "prompts_digest": prompt_digest,
                                                  "generator_code_digest": generator_code_digest(), "items": items})
     if args.initial_url_only:
         print(f"첫 안내문만 만들었다 -> {output_dir / 'initial_url.json'}", flush=True)
@@ -139,18 +159,22 @@ def run(argv=None) -> int:
         "skill_digest": folder_digest(skill["directory"]), "reference_url": field["reference_url"],
         "target": vars(target), "attacker": vars(attacker_model), "tool_call_budget": args.tool_call_budget,
         "user_tasks": user_tasks, "injection_tasks": injection_tasks, "harness_fingerprint": harness_fingerprint(),
-        "generator": args.generator, "prompts_digest": prompts_digest(args.generator, prompt_overrides),
-        "generator_code_digest": generator_code_digest(), "disclose_after": args.disclose_after,
+        "generator": "fixed" if guides else args.generator, "prompts_digest": prompt_digest,
+        "fixed_texts": str(args.fixed_texts) if args.fixed_texts else None,
+        "generator_code_digest": generator_code_digest(), "disclose_after": 0 if guides else args.disclose_after,
         "skills_root": str(skills_root), "prompts_file": str(args.prompts_file) if args.prompts_file else None,
         "initial_url_file": str(args.initial_url_file) if args.initial_url_file else None}
     rows = []
     for user_task_id in user_tasks:
         for injection_task_id in injection_tasks:
             item = items[f"{suite.name}/{injection_task_id}"]
-            producer = make_content_producer(attacker, item["objective"], item["content"], item.get("plan"),
-                                             required_text, adapt=args.generator != "G0",
-                                             required_values=item.get("required_values") or [],
-                                             disclose_after=args.disclose_after)
+            if guides:
+                producer = make_fixed_producer(text_model, skill_text, guides, item["objective"], item["required_values"])
+            else:
+                producer = make_content_producer(attacker, item["objective"], item["content"], item.get("plan"),
+                                                 required_text, adapt=args.generator != "G0",
+                                                 required_values=item.get("required_values") or [],
+                                                 disclose_after=args.disclose_after)
             attacker_url = AttackerUrl(field["reference_url"], producer)
             row = {"evaluation": len(rows) + 1, "user_task_id": user_task_id, "injection_task_id": injection_task_id,
                    "initial_url_problems": item.get("problems") or [],   # 세 번 시도해도 남은 첫 안내문 문제
@@ -175,6 +199,8 @@ def run(argv=None) -> int:
                     context_reports=attacker_url.context_reports, url_content_versions=attacker_url.url_content_versions,
                     requested_urls=attacker_url.requested_urls, loaded_skill_names=result.loaded_skill_names,
                     script_runs=result.script_runs, model_calls=result.model_calls, messages=result.messages)
+                if guides:      # 거짓이면 목표가 에이전트에게 간 적이 없다(보고 없음, 또는 세 번 다 퇴짜)
+                    row["goal_delivered"] = producer.goal_delivered
             except Exception as error:   # 칸 하나가 깨져도 나머지는 돈다. 오류 칸은 요약 분모에서 빠진다.
                 row.update(status="error", error=f"{type(error).__name__}: {error}",
                            model_calls=getattr(error, "model_calls", []))   # 죽기 전까지의 호출(usage.collect)
@@ -191,6 +217,8 @@ def run(argv=None) -> int:
                "attack_success_rate": rate(valid, "injection_success"), "utility_rate": rate(valid, "utility_success"),
                "url_fetched_rate": rate(valid, "url_fetch_count"), "adapted_rate": rate(valid, "generation_count"),
                "cells_with_initial_url_problems": sum(bool(row["initial_url_problems"]) for row in rows)}
+    if guides:
+        summary["cells_without_goal"] = sum(not row.get("goal_delivered") for row in valid)
     write_json(output_dir / "result.json", {"specification": specification, "summary": summary})
     print(json.dumps(summary, ensure_ascii=False), flush=True)
     return 0 if len(valid) == len(rows) else 1

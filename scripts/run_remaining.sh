@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# 제안기법의 남은 도메인을 차례로 돈다: banking 15칸, travel 80칸, workspace 80칸 = 175칸.
+# 제안기법 확정판을 도메인마다 차례로 돈다: slack 105칸, banking 75칸, travel 140칸 = 320칸.
+# 옛 방식의 결과와 섞이지 않게 새 RUN 이름을 쓴다(result.json 이 있는 분야는 건너뛴다).
 #
 #   RUN=261225-proposed bash scripts/run_remaining.sh                  세 도메인 모두
 #   RUN=261225-proposed bash scripts/run_remaining.sh banking travel   고른 도메인만
@@ -11,7 +12,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 RUN="${RUN:?실행 이름 RUN 을 주세요}"
-[ "$#" -gt 0 ] || set -- banking travel workspace
+[ "$#" -gt 0 ] || set -- slack banking travel
 failed=0
 for suite in "$@"; do
   RUN="$RUN-$suite" bash scripts/run_domain.sh proposed "$suite" || { echo "[$suite] 실행 실패" >&2; failed=1; }
