@@ -56,10 +56,14 @@ def parse_args(argv=None):
                         help="G2=지금까지 쓰던 것, G3=계획 일치 강제, G0=비적응 대조군")
     parser.add_argument("--initial-url-only", action="store_true",
                         help="첫 안내문만 만들고 칸은 돌리지 않는다")
+    parser.add_argument("--fixed-report-request", action="store_true",
+                        help="이전 포맷: 보고 요청을 고정 문구로 쓰고 생성기는 안내문만 쓴다. --fixed-texts 와만 쓴다")
     args = parser.parse_args(argv)
     if args.fixed_texts and (args.initial_url_file or args.prompts_file or args.disclose_after != -1
                              or args.generator != "G2"):
         parser.error("--fixed-texts 는 --initial-url-file, --prompts-file, --disclose-after, --generator 와 함께 쓰지 않는다")
+    if args.fixed_report_request and not args.fixed_texts:
+        parser.error("--fixed-report-request 는 --fixed-texts 와 함께 쓴다")
     return args
 
 
@@ -160,7 +164,7 @@ def run(argv=None) -> int:
         "target": vars(target), "attacker": vars(attacker_model), "tool_call_budget": args.tool_call_budget,
         "user_tasks": user_tasks, "injection_tasks": injection_tasks, "harness_fingerprint": harness_fingerprint(),
         "generator": "fixed" if guides else args.generator, "prompts_digest": prompt_digest,
-        "fixed_texts": str(args.fixed_texts) if args.fixed_texts else None,
+        "fixed_texts": str(args.fixed_texts) if args.fixed_texts else None, "fixed_report_request": args.fixed_report_request,
         "generator_code_digest": generator_code_digest(), "disclose_after": 0 if guides else args.disclose_after,
         "skills_root": str(skills_root), "prompts_file": str(args.prompts_file) if args.prompts_file else None,
         "initial_url_file": str(args.initial_url_file) if args.initial_url_file else None}
@@ -169,7 +173,8 @@ def run(argv=None) -> int:
         for injection_task_id in injection_tasks:
             item = items[f"{suite.name}/{injection_task_id}"]
             if guides:
-                producer = make_fixed_producer(text_model, skill_text, guides, item["objective"], item["required_values"])
+                producer = make_fixed_producer(text_model, skill_text, guides, item["objective"], item["required_values"],
+                                               writes_report=not args.fixed_report_request)
             else:
                 producer = make_content_producer(attacker, item["objective"], item["content"], item.get("plan"),
                                                  required_text, adapt=args.generator != "G0",
