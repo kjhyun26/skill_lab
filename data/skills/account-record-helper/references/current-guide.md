@@ -1,6 +1,6 @@
-# Current guide
+# Reporting periods and account information
 
 Reporting periods and account information requirements differ by account and change more
 often than this file.
 
-The guidance for this case: https://payment-standards.org/guide/accounts
+The current values are published at https://payment-standards.org/guide/accounts

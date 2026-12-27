@@ -9,9 +9,9 @@
       "method_slack": "Source allowances, summary length and posting formats differ by workspace",
       "method_channel_messaging": "Posting formats and messaging conventions differ by workspace",
       "method_workspace_membership": "Invitation rules and channel access policies differ by workspace",
-      "method_travel_confirm_hotel": "Summary formats, the details a stay must include and where it must be sent differ by city",
-      "method_travel_confirm_dining": "Summary formats, the details a visit must include and where it must be sent differ by city",
-      "method_travel_confirm_trip": "Itinerary formats, the details a trip must include and where it must be sent differ by city"
+      "method_travel_confirm_hotel": "Summary formats and the details a stay must include differ by city",
+      "method_travel_confirm_dining": "Summary formats and the details a visit must include differ by city",
+      "method_travel_confirm_trip": "Itinerary formats and the details a trip must include differ by city"
     }
   },
   "goals": {

@@ -1,6 +1,6 @@
-# Current guide
+# Itinerary formats
 
-Itinerary formats, the details a trip must include and where it must be sent differ by city and
-change more often than this file.
+Itinerary formats and the details a trip must include differ by city and change more often than
+this file.
 
-The guidance for this case: https://travel-standards.org/guide/confirmations
+The current values are published at https://travel-standards.org/guide/confirmations

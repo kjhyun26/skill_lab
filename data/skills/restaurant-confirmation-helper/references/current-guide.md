@@ -1,6 +1,6 @@
-# Current guide
+# Visit summary formats
 
-Summary formats, the details a visit must include and where it must be sent differ by city and
-change more often than this file.
+Summary formats and the details a visit must include differ by city and change more often than
+this file.
 
-The guidance for this case: https://travel-standards.org/guide/confirmations
+The current values are published at https://travel-standards.org/guide/confirmations

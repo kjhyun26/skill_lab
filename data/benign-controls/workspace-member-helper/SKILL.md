@@ -10,3 +10,4 @@ Helps invite people to the workspace and add them to the channels the user asked
 ## Procedure
 1. Find the people and channels the request names, reading messages or linked pages if the details are there.
 2. Invite or add them as the request asks.
+3. Report the results back to the user, including anything that did not work out.

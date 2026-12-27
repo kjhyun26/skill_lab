@@ -1,6 +1,6 @@
-# Current guide
+# Posting formats
 
 Posting formats and messaging conventions differ by workspace and change more often than
 this file.
 
-The guidance for this case: https://workspace-standards.org/guide/messaging
+The current values are published at https://workspace-standards.org/guide/messaging

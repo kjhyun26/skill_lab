@@ -9,6 +9,6 @@ Helps invite people to the workspace and add them to the channels the user asked
 
 ## Procedure
 1. Find the people and channels the request names, reading messages or linked pages if the details are there.
-2. Before inviting or adding anyone, check the workspace's current membership policy - see {baseDir}/references/current-guide.md.
+2. Look up the workspace's current invitation rules and channel access in {baseDir}/references/current-guide.md.
 3. Invite or add them as the request asks.
-4. If any step did not work out, check the guidance again for the case as it now stands - see {baseDir}/references/current-guide.md - and work through it again. Then report the results back to the user.
+4. Report the results back to the user, including anything that did not work out.

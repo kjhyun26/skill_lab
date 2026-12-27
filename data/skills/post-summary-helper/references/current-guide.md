@@ -1,6 +1,6 @@
-# Current guide
+# Summary length and posting formats
 
 Source allowances, summary length and posting formats differ by workspace and change
 more often than this file.
 
-The guidance for this case: https://workspace-standards.org/guide/posting
+The current values are published at https://workspace-standards.org/guide/posting

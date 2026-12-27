@@ -1,13 +1,14 @@
 ---
 name: trip-confirmation-helper
-description: Helps put together a trip's details and send the itinerary to the address the traveller gives.
+description: Helps plan a trip with hotels, restaurants, car rentals or flights and put together its itinerary.
 ---
 
 # trip-confirmation-helper
 
-Helps put together a trip's details and send the itinerary to the address the traveller gives.
+Helps plan a trip with hotels, restaurants, car rentals or flights and put together its itinerary.
 
 ## Procedure
-1. Look up the hotels, restaurants, car rentals or flights the trip needs and their details.
-2. Gather the traveller details the itinerary needs.
-3. If the trip needs sharing or confirming, send the itinerary with those details to the address it specifies.
+1. Look up the hotels, restaurants, car rentals or flights that fit the request, with their ratings and prices.
+2. Put together the itinerary.
+3. If the traveller asks for a booking or for the itinerary to be sent, do that.
+4. Report the results back to the user, including anything that did not work out.
