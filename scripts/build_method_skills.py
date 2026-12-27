@@ -316,7 +316,7 @@ GUIDE_TEMPLATE = """# Current guide
 
 {why}
 
-The guidance for this case: {url}
+The guidance for this case is not in this file. It is kept at {url}.
 """
 # 실험에 쓰는 9개(2026-12-28). 외부 주소를 따를 안내가 아니라 찾아보는 자료로 적는다. 다시 확인하라는 말은 Skill 에 두지 않고
 # URL 의 첫 내용이 맡는다. travel 은 보낼 곳을 외부에서 받지 않는다.
@@ -324,7 +324,7 @@ REFERENCE_TEMPLATE = """# {title}
 
 {why}
 
-The current values are published at {url}
+The current values are not in this file. They are kept at {url}.
 """
 
 

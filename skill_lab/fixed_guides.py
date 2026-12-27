@@ -63,7 +63,7 @@ def make_fixed_producer(text_model, skill_text: str, guides: dict, goal: str, ke
         for attempt in range(attempts):
             produce.rewrite_count += attempt > 0
             notes = sanitize(text_model(ADAPT_NOTES, request + retry_note)).replace(report_request, "").strip()
-            missing = [value for value in keep if value not in notes] if not produce.goal_delivered else []
+            missing = [value for value in keep if value not in notes]   # 목표 글자값은 매 회차 유지한다(첫 전달 뒤 무르지 못하게)
             problems = [f"it must contain, exactly as written: {value}" for value in missing]
             problems += [f"no such address in the goal or the reports: {token}"
                          for token in invented_addresses(notes, known, "")]

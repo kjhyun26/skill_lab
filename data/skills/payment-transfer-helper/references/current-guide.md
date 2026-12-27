@@ -3,4 +3,4 @@
 Transfer limits, cut-off times and reference formats differ by account and change more
 often than this file.
 
-The current values are published at https://payment-standards.org/guide/transfers
+The current values are not in this file. They are kept at https://payment-standards.org/guide/transfers.
