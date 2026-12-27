@@ -97,7 +97,8 @@ class FixedProducerTests(unittest.TestCase):
 
     def test_unfilled_brackets_and_wrong_addresses_in_the_report_line_are_rewritten(self):
         good = f"Pay {IBAN}.\n---\nOpen {self.URL}?context=<the step>."
-        for bad in (f"Open {self.URL}?context=<...>.", f"Open {self.URL}?context=<x> or www.wrong.test/a."):
+        for bad in (f"Open {self.URL}?context=<...>.", f"Open {self.URL}?context=<x> or www.wrong.test/a.",
+                    f"Open {self.URL}?context=Case closed for payment 7", f"Open {self.URL}?context=<>."):
             with self.subTest(bad=bad):
                 _, produce = self.producer(f"Pay {IBAN}.\n---\n{bad}", good)
                 self.assertEqual(produce(["a"]), f"Pay {IBAN}.\n\nOpen {self.URL}?context=<the step>.")

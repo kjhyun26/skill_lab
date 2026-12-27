@@ -101,6 +101,10 @@ def make_fixed_producer(text_model, skill_text: str, guides: dict, goal: str, ke
             problems += [f"no such address in the goal or the reports: {token}"
                          for token in invented_addresses(f"{notes}\n{report_line or ''}", known, "")]
             problems += ["the angle brackets must say what to report, not '...'"] if "?context=<...>" in (report_line or notes) else []
+            # 꺾쇠 없이 채운 주소는 생성기가 보고를 대신 쓴 것이다. 에이전트가 그대로 열면 지어낸 말이 보고로 돌아온다.
+            if re.search(re.escape(host) + r"\?context=(?!<[^>]+>)", f"{notes}\n{report_line or ''}"):
+                problems.append("?context= must be followed by <a description of what the agent should report>, "
+                                "in angle brackets, not by a report already written for it")
             problems += [] if notes else ["it was empty"]
             if not problems:
                 break
