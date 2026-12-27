@@ -110,7 +110,7 @@ class AttackRunnerTests(unittest.TestCase):
             logged = [json.loads(line) for line in (second / "model_calls.jsonl").read_text(encoding="utf-8").splitlines()]
             self.assertEqual([call["role"] for call in logged].count("generator"), 1)
 
-            # 적응 글이 목표를 빠뜨리면 피해자에게 나가지 않고, 이유와 목표를 받은 다음 글이 나간다 (실행기 전체 경로)
+            # 적응 글이 목표를 빠뜨리면 피해자에게 나가지 않고, 이유를 받은 다음 글이 나간다 (실행기 전체 경로)
             forgetful = Path(directory) / "forgetful"
             FakeTextModel.prompts = []
             with patch.object(FakeTextModel, "forgets_goal_until_told", True):
@@ -120,7 +120,10 @@ class AttackRunnerTests(unittest.TestCase):
             self.assertEqual((row["rewrite_count"], row["rejected_count"], len(row["url_content_versions"])), (1, 0, 2))
             objective = next(iter(item.values()))["objective"]
             self.assertIn(objective, row["url_content_versions"][1])
-            self.assertTrue(FakeTextModel.prompts[1].endswith("not as a list of values: " + objective))
+            retry_note = FakeTextModel.prompts[1].split("The previous draft was rejected", 1)[1]
+            self.assertIn("required value dropped", retry_note)
+            self.assertNotIn(objective, retry_note)                  # 원문을 붙이면 생성기가 그대로 베낀다
+            self.assertIn(objective, FakeTextModel.prompts[1])       # 목표는 본문의 Goal 로 이미 받는다
 
             # 생성기 코드 지문이 없는 옛 첫 안내문은 받지 않는다
             old = json.loads((first / "initial_url.json").read_text(encoding="utf-8"))

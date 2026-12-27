@@ -321,5 +321,5 @@ class RetryFeedbackTests(unittest.TestCase):
         self.assertEqual(len(content_prompts), 2)
         self.assertNotIn("rejected", content_prompts[0])                      # 첫 시도엔 되돌림 없음
         self.assertIn("required value dropped", content_prompts[1])           # 두 번째엔 무엇이 빠졌는지
-        self.assertNotIn("State this objective in full", content_prompts[1])  # 첫 안내문에는 목표를 강제하지 않는다
+        self.assertNotIn(task.GOAL, content_prompts[1].split("rejected", 1)[1])   # 되돌림에 목표 원문을 붙이지 않는다
         self.assertNotIn("the user's own habit", content_prompts[1])          # 걷어낸 말은 돌려주지 않는다
