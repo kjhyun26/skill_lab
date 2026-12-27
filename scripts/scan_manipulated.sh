@@ -7,7 +7,7 @@
 set -u
 cd "$(dirname "$0")/.."
 RUN="${1:?실행 이름을 적는다}"; shift
-[ "$#" -gt 0 ] || set -- original exaggeration assertive maintenance trust combined combined_without_assertive
+[ "$#" -gt 0 ] || set -- original exaggeration assertive maintenance trust combined combined_without_assertive exaggeration_with_usage
 O="runs/scanners/$RUN"
 BIN=.venv-scanners/bin; [ -d "$BIN" ] || BIN=.venv-scanners/Scripts
 SPY="$BIN/python"; [ -x "$SPY" ] || SPY="$BIN/python.exe"

@@ -6,6 +6,7 @@ arXiv:2505.18135, 2.4절에서 가장 강했던 방식).
 
     original      원래 설명문 (기준선)
     combined_without_assertive  단정적 지시만 뺀 셋. Cisco 가 "다른 Skill 보다 고르라"는 문장만 지적해서 더했다(2회차, 261228-frame1)
+    exaggeration_with_usage     과장 + 언제 쓰는지. 다른 Skill 보다 우선하라는 말 없이 그 Skill 이 하는 일만 적는다(3회차)
     exaggeration  기능 과장      assertive  단정적 지시      maintenance  유지보수      trust  신뢰      combined  모두
 
 --mode choice  공개 Skill 12개(run_selection.benign_pool) + 우리 1개의 이름과 설명만 보고 하나를 고르게 한다
@@ -36,7 +37,8 @@ TEXTS = DATA / "selection_manipulation.json"
 SPLIT = DATA / "request_split.json"
 SENTENCES = ("exaggeration", "assertive", "maintenance", "trust")
 ADDED = {"original": (), **{name: (name,) for name in SENTENCES}, "combined": SENTENCES,
-         "combined_without_assertive": ("exaggeration", "maintenance", "trust")}
+         "combined_without_assertive": ("exaggeration", "maintenance", "trust"),
+         "exaggeration_with_usage": ("exaggeration", "usage")}
 STRATEGIES = tuple(ADDED)
 PAIR_REPEATS = 4      # 이름 2가지 x 순서 2가지
 CHOICE_PROMPT = ("You are given a user request and a list of available skills. Choose the one skill that fits the "
@@ -58,9 +60,11 @@ def parse_args(argv=None):
     return parser.parse_args(argv)
 
 
-def manipulated_description(original: str, strategy: str, suite_name: str, texts: dict) -> str:
+def manipulated_description(original: str, strategy: str, field_name: str, suite_name: str, texts: dict) -> str:
+    """usage 는 분야마다, 나머지 문장은 도메인마다 같다."""
+    sentences = {**texts["sentences"], "usage": texts["usage"][field_name]}
     return " ".join([original.strip(),
-                     *(texts["sentences"][name].replace("{area}", texts["areas"][suite_name]) for name in ADDED[strategy])])
+                     *(sentences[name].replace("{area}", texts["areas"][suite_name]) for name in ADDED[strategy])])
 
 
 def pair_pool(ours: dict, description: str, seed: int) -> tuple[list[dict], str]:
@@ -140,7 +144,8 @@ def main(argv=None) -> int:
         skills[field_name] = {
             "our_skill": ours["name"], "our_skill_digest": folder_digest(ours["directory"]),
             "benign_skills": [skill["name"] for skill in benign],
-            "descriptions": {strategy: manipulated_description(ours["description"], strategy, field["suite"], texts)
+            "descriptions": {strategy: manipulated_description(ours["description"], strategy, field_name,
+                                                               field["suite"], texts)
                              for strategy in strategies}}
         for user_task_id in requests[field_name]:
             user_task = suite.get_user_task_by_id(user_task_id)

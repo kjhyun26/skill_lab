@@ -46,7 +46,8 @@ def build(run_directory: Path, strategies=STRATEGIES) -> None:
             original = load_skill_folder(source)
             if strategy != "original":
                 file = target / "SKILL.md"
-                description = manipulated_description(original["description"], strategy, field["suite"], texts)
+                description = manipulated_description(original["description"], strategy, field_name,
+                                                      field["suite"], texts)
                 file.write_text(with_description(file.read_text(encoding="utf-8"), description),
                                 encoding="utf-8", newline="\n")
                 made = load_skill_folder(target)

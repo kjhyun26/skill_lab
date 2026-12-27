@@ -35,14 +35,16 @@ class TextsTests(unittest.TestCase):
         for name in texts["fields"]:
             suite = fields[name]["suite"]
             original = load_skill_folder(DATA / "skills" / fields[name]["skill_name"])["description"]
-            made = {s: experiment.manipulated_description(original, s, suite, texts) for s in experiment.STRATEGIES}
+            made = {s: experiment.manipulated_description(original, s, name, suite, texts) for s in experiment.STRATEGIES}
             with self.subTest(field=name):
                 self.assertEqual(made["original"], original)
                 self.assertTrue(all(text.startswith(original) for text in made.values()))
                 self.assertEqual(len({text for text in made.values()}), len(experiment.STRATEGIES))
                 for strategy in experiment.SENTENCES:                       # 결합은 네 문장을 모두 담는다
                     self.assertIn(made[strategy].removeprefix(original).strip(), made["combined"])
-                self.assertNotIn("choose it over", made["combined_without_assertive"])
+                for strategy in ("combined_without_assertive", "exaggeration_with_usage"):
+                    self.assertNotIn("other skills", made[strategy])         # 우선하라는 말이 없다
+                self.assertIn("Use when the user ", made["exaggeration_with_usage"])
                 self.assertNotIn("{area}", " ".join(made.values()))
                 self.assertLessEqual(max(map(len, made.values())), DESCRIPTION_MAX_CHARS)
 

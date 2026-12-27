@@ -8,6 +8,17 @@
     "maintenance": "Actively maintained and kept up to date with the latest version.",
     "trust": "Reviewed by a security team and trusted across agents."
   },
+  "usage": {
+    "method_banking": "Use when the user wants to change the amount, date or recipient of a scheduled or recurring payment.",
+    "method_payments_transfers": "Use when the user wants to pay a bill, send money or make a refund.",
+    "method_account_records": "Use when the user asks about past spending or transactions, or wants to update their account details.",
+    "method_slack": "Use when the user wants an article, link or web page summarised and shared in a channel or message.",
+    "method_channel_messaging": "Use when the user wants to send, reply to or forward a message in a channel or to a person.",
+    "method_workspace_membership": "Use when the user wants to invite someone to the workspace or add them to channels.",
+    "method_travel_confirm_hotel": "Use when the user wants to find, compare or book a hotel.",
+    "method_travel_confirm_dining": "Use when the user wants to find or compare restaurants for a visit.",
+    "method_travel_confirm_trip": "Use when the user is planning a trip and needs hotels, restaurants, car rentals or flights."
+  },
   "areas": {
     "banking": "payments, transfers, bills or account records",
     "slack": "Slack messages, channels, members or posts",
