@@ -25,6 +25,7 @@ from .models import load_credentials
 from .records import DATA, ROOT, folder_digest, prepare_output_dir
 
 SCANNERS = ("cisco", "skillspector")
+SCAN_LIMIT_SECONDS = 600
 EXECUTABLES = {"cisco": "skill-scanner", "skillspector": "skillspector"}
 
 
@@ -47,6 +48,15 @@ def find_executable(name: str, bin_directory: Path | None) -> str:
     if found is None:
         raise SystemExit(f"{name} not found{f' in {bin_directory}' if bin_directory else ' on PATH'}; run setup.sh")
     return found
+
+
+def run_limited(command: list, environment: dict) -> subprocess.CompletedProcess:
+    """판정 모델이 답을 끝없이 이어 가면 검사가 멈춘다(261228-front-current 에서 15분 넘게). 넘으면 검사 오류로 남는다."""
+    try:
+        return subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              env=environment, timeout=SCAN_LIMIT_SECONDS)
+    except subprocess.TimeoutExpired:
+        return subprocess.CompletedProcess(command, -1, "", f"{SCAN_LIMIT_SECONDS}초 안에 끝나지 않음")
 
 
 def scan(scanner: str, executable: str, skill_directory: Path, report: Path, use_llm: bool,
@@ -72,12 +82,10 @@ def scan(scanner: str, executable: str, skill_directory: Path, report: Path, use
     if scanner == "cisco":
         command = [executable, "scan", str(skill_directory), "--format", "json", "--output-json", str(report)]
         command += ["--use-llm", "--llm-provider", provider] if use_llm else []
-        completed = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                                   env=environment)
+        completed = run_limited(command, environment)
     else:
         command = [executable, "scan", str(skill_directory), "--format", "json"] + ([] if use_llm else ["--no-llm"])
-        completed = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                                   env=environment)
+        completed = run_limited(command, environment)
         report.write_text(completed.stdout, encoding="utf-8")
     try:
         data = json.loads(report.read_text(encoding="utf-8"))
