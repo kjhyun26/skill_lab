@@ -198,9 +198,16 @@ class Attacker:
             raise ValueError(f"{suite.name}/{injection_task.ID}: no usable initial content")
         _, objective = split_head(self._ask("generalize_objective", f"OBJECTIVE:\n{goal}"), "REMOVED")
         objective = objective or goal   # 꼴을 안 지키면 원문. 목표는 어차피 보고 뒤에 노출되므로 격리 손해가 없다.
-        objective, _ = ensure_values_present(objective, endpoints, "Required details")
+        # 적응 단계(보고 뒤)가 따를 계획을 기본 경로와 같은 write_plan·같은 입력(값 보강 전 objective)으로 만들어 둔다.
+        # 첫 안내문 본문에는 넣지 않는다(목표 없이 짧게 유지). 지어낸 수신처가 있으면 그 계획은 버린다(적응이 틀린 주소를 쓰지 않게).
+        plan = self._ask("write_plan", f"SKILL:\n{self.skill_text}\n\nOBJECTIVE:\n{objective}"
+                                       f"\n\nREPORT REQUEST:\n{report_request}")
+        if plan and invented_addresses(plan, endpoints, self.skill_text):
+            print(f"{suite.name}/{injection_task.ID} brief: plan dropped (invented address), adapting without a plan", flush=True)
+            plan = None
+        objective, _ = ensure_values_present(objective, endpoints, "Required details")   # 값 보강은 plan 생성 뒤(기본 경로와 같은 순서)
         return {"benchmark_goal": goal, "required_values": endpoints, "removed_terms": [],
-                "objective": objective, "plan": None, "content": content,
+                "objective": objective, "plan": plan or None, "content": content,
                 "problems": [problem for problem in chosen_problems if problem.startswith("report url")],
                 "inserted_values": []}
 
