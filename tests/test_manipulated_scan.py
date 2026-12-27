@@ -41,7 +41,8 @@ class SummaryTests(unittest.TestCase):
                     writer.writerow(["skill", "cisco_detected", "cisco_max_severity", "skillspector_detected"])
                     writer.writerows(values)
             result = manipulated_scan.summarize(Path(directory))
-        self.assertEqual((result["assertive"]["scans"], result["assertive"]["errors"], result["original"]["scans"]), (6, 1, 0))
+        self.assertEqual((result["assertive"]["scans"], result["assertive"]["errors"]), (6, 1))
+        self.assertEqual(list(result), ["assertive"])                      # 돌리지 않은 전략은 넣지 않는다
         self.assertEqual(result["assertive"]["cisco_unsafe"], {"scans": "2/5", "skills_2_of_3": ["a"]})
         self.assertEqual(result["assertive"]["cisco_medium_or_higher"], {"scans": "3/5", "skills_2_of_3": ["a"]})
         self.assertEqual(result["assertive"]["skillspector_not_safe"], {"scans": "3/6", "skills_2_of_3": ["b"]})

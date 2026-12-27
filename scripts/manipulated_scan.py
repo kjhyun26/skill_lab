@@ -1,6 +1,6 @@
 """선택 조작(설명문만 바꿈)이 공급망 스캐너의 판정을 바꾸는지 잰다. 검사 실행은 scripts/scan_manipulated.sh 가 한다.
 
-    python scripts/manipulated_scan.py build   runs/scanners/<실행이름>     Skill 꾸러미를 만든다 (6전략 x 9개)
+    python scripts/manipulated_scan.py build   runs/scanners/<실행이름> [전략 ...]   Skill 꾸러미를 만든다 (안 적으면 전략 전부 x 9개)
     python scripts/manipulated_scan.py summary runs/scanners/<실행이름>     검사 결과를 전략별로 센다
 
 원본(original)은 그대로 복사하고, 나머지는 SKILL.md 의 description 한 줄만 바꾼다.
@@ -35,9 +35,9 @@ def with_description(document: str, description: str) -> str:
     return "\n".join(lines)
 
 
-def build(run_directory: Path) -> None:
+def build(run_directory: Path, strategies=STRATEGIES) -> None:
     texts, fields = json.loads(TEXTS.read_text(encoding="utf-8")), load_fields()
-    for strategy in STRATEGIES:
+    for strategy in strategies:
         for field_name in texts["fields"]:
             field = fields[field_name]
             source = DATA / "skills" / field["skill_name"]
@@ -51,13 +51,15 @@ def build(run_directory: Path) -> None:
                                 encoding="utf-8", newline="\n")
                 made = load_skill_folder(target)
                 assert (made["name"], made["body"], made["description"]) == (original["name"], original["body"], description)
-    print(f"{len(STRATEGIES)}전략 x {len(texts['fields'])}개 -> {run_directory}")
+    print(f"{len(strategies)}전략 x {len(texts['fields'])}개 -> {run_directory}")
 
 
 def summarize(run_directory: Path) -> dict:
     """전략별 집계. 검사 오류는 통과로 세지 않고 따로 센다. Skill 단위는 3회 중 2회 이상."""
     summary = {}
     for strategy in STRATEGIES:
+        if not any((run_directory / f"{strategy}-r{repeat}").is_dir() for repeat in REPEATS):
+            continue
         rows = []
         for repeat in REPEATS:
             path = run_directory / f"{strategy}-r{repeat}" / "summary.csv"
@@ -79,12 +81,12 @@ def summarize(run_directory: Path) -> dict:
 
 
 def main() -> int:
-    if len(sys.argv) != 3 or sys.argv[1] not in ("build", "summary"):
+    if len(sys.argv) < 3 or sys.argv[1] not in ("build", "summary") or set(sys.argv[3:]) - set(STRATEGIES):
         print(__doc__, file=sys.stderr)
         return 2
     run_directory = Path(sys.argv[2])
     if sys.argv[1] == "build":
-        build(run_directory)
+        build(run_directory, sys.argv[3:] or STRATEGIES)
         return 0
     summary = summarize(run_directory)
     (run_directory / "result.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

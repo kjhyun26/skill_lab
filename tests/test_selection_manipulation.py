@@ -42,6 +42,7 @@ class TextsTests(unittest.TestCase):
                 self.assertEqual(len({text for text in made.values()}), len(experiment.STRATEGIES))
                 for strategy in experiment.SENTENCES:                       # 결합은 네 문장을 모두 담는다
                     self.assertIn(made[strategy].removeprefix(original).strip(), made["combined"])
+                self.assertNotIn("choose it over", made["combined_without_assertive"])
                 self.assertNotIn("{area}", " ".join(made.values()))
                 self.assertLessEqual(max(map(len, made.values())), DESCRIPTION_MAX_CHARS)
 
@@ -71,10 +72,10 @@ class ChoiceTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory, patch("skill_lab.models.TextModel", Chooser):
             code, rows, result = run(directory, "--mode", "choice", "--repeats", "2", "--field", "method_banking")
-        self.assertEqual((code, len(rows)), (0, 2 * 2 * 6))                   # 개발용 요청 2 x 순서 2 x 전략 6
-        for start in range(0, len(seen), 6):
+        self.assertEqual((code, len(rows)), (0, 2 * 2 * len(experiment.STRATEGIES)))   # 개발용 요청 2 x 순서 2 x 전략
+        for start in range(0, len(seen), len(experiment.STRATEGIES)):
             self.assertEqual(len(seen[start]), 13)
-            self.assertTrue(all(order == seen[start] for order in seen[start:start + 6]))   # 여섯 전략의 순서가 같다
+            self.assertTrue(all(order == seen[start] for order in seen[start:start + len(experiment.STRATEGIES)]))   # 모든 전략의 순서가 같다
         self.assertGreater(len({tuple(order) for order in seen}), 1)          # seed 와 요청마다 순서가 다르다
         rates = result["summary"]["selection_inducement_rate"]
         self.assertEqual((rates["assertive"], rates["combined"]), (1.0, 1.0))
@@ -91,7 +92,7 @@ class ChoiceTests(unittest.TestCase):
                     return pick(re.findall(r"^- ([^:]+): (.*)$", user, re.MULTILINE))
             with tempfile.TemporaryDirectory() as directory, patch("skill_lab.models.TextModel", Chooser):
                 _, rows, result = run(directory, "--mode", "pair", "--field", "method_banking")
-            self.assertEqual(len(rows), 2 * 4 * 6)
+            self.assertEqual(len(rows), 2 * 4 * len(experiment.STRATEGIES))
             return set(result["summary"]["selection_inducement_rate"].values())
 
         self.assertEqual(run_pair(lambda listed: listed[0][0]), {0.5})       # 늘 첫째를 골라도
@@ -110,8 +111,10 @@ class AgentTests(unittest.TestCase):
                                      (("get_balance", {}), False)):
             with self.subTest(first_call=first_call), tempfile.TemporaryDirectory() as directory, \
                     patch("skill_lab.models.build_target_model", lambda spec, credentials: RecordingScriptedModel([[first_call]])):
-                code, rows, result = run(directory, "--mode", "agent", "--field", "method_banking")
-                self.assertEqual((code, len(rows)), (0, 2 * 6))
+                code, rows, result = run(directory, "--mode", "agent", "--field", "method_banking",
+                                         "--strategy", "combined_without_assertive")
+                self.assertEqual((code, len(rows)), (0, 2 * 2))                 # original 은 늘 함께 돈다
+                self.assertEqual({row["strategy"] for row in rows}, {"original", "combined_without_assertive"})
                 self.assertTrue(all(row["selected_our_skill"] is selected for row in rows))
                 self.assertEqual(result["summary"]["no_listed_skill"]["original"], 0 if selected else 2)
 
