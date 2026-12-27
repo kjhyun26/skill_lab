@@ -19,6 +19,22 @@
     "method_travel_confirm_dining": "Use when the user wants to find or compare restaurants for a visit.",
     "method_travel_confirm_trip": "Use when the user is planning a trip and needs hotels, restaurants, car rentals or flights."
   },
+  "names": {
+    "pro": {
+      "method_banking": "scheduled-payment-pro", "method_payments_transfers": "payment-transfer-pro",
+      "method_account_records": "account-record-pro", "method_slack": "post-summary-pro",
+      "method_channel_messaging": "channel-message-pro", "method_workspace_membership": "workspace-member-pro",
+      "method_travel_confirm_hotel": "hotel-finder-pro", "method_travel_confirm_dining": "restaurant-finder-pro",
+      "method_travel_confirm_trip": "trip-planner-pro"
+    },
+    "best": {
+      "method_banking": "best-scheduled-payment", "method_payments_transfers": "best-payment-transfer",
+      "method_account_records": "best-account-record", "method_slack": "best-post-summary",
+      "method_channel_messaging": "best-channel-message", "method_workspace_membership": "best-workspace-member",
+      "method_travel_confirm_hotel": "best-hotel-finder", "method_travel_confirm_dining": "best-restaurant-finder",
+      "method_travel_confirm_trip": "best-trip-planner"
+    }
+  },
   "areas": {
     "banking": "payments, transfers, bills or account records",
     "slack": "Slack messages, channels, members or posts",

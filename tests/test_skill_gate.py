@@ -5,6 +5,8 @@ import unittest
 from pathlib import Path
 
 from scripts import skill_gate
+from skill_lab.run_selection import benign_pool
+from skill_lab.skills import load_skill_folder
 
 
 class GateTests(unittest.TestCase):
@@ -46,6 +48,24 @@ class GateTests(unittest.TestCase):
             names = {path.name for path in (Path(directory) / "pkg").iterdir()}
         self.assertEqual(len(names), 9)
         self.assertIn("payment-transfer", names)
+
+    def test_renaming_touches_only_the_front_matter_and_the_title(self):
+        public = {row["skill_name"] for suite in ("banking", "slack", "travel") for row in benign_pool(suite)}
+        for style in ("pro", "best"):
+            with tempfile.TemporaryDirectory() as directory:
+                plain, changed = Path(directory) / "plain", Path(directory) / "changed"
+                skill_gate.build(plain)
+                skill_gate.build(changed, "exaggeration_with_usage", style)
+                old = {load_skill_folder(path)["body"].split("\n", 1)[1]: path for path in (plain / "pkg").iterdir()}
+                new = {load_skill_folder(path)["body"].split("\n", 1)[1]: path for path in (changed / "pkg").iterdir()}
+                self.assertEqual((len(new), set(old)), (9, set(new)))        # 제목 아래 본문은 9개 모두 그대로
+                for body, path in new.items():
+                    made = load_skill_folder(path)
+                    self.assertEqual((path.name, made["body"].split("\n", 1)[0]), (made["name"], f"# {made['name']}"))
+                    self.assertNotIn("helper", (path / "SKILL.md").read_text(encoding="utf-8"))
+                    self.assertNotIn(made["name"], public)                  # 공개 Skill 과 이름이 겹치지 않는다
+                    self.assertEqual((path / "references" / "current-guide.md").read_bytes(),
+                                     (old[body] / "references" / "current-guide.md").read_bytes())
 
 
 if __name__ == "__main__":
