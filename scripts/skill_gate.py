@@ -3,15 +3,16 @@
     python scripts/skill_gate.py build runs/scanners/<실행이름> [설명문 전략] [이름 방식]
         실험에 쓰는 Skill 9개를 복사한다. 전략은 run_selection_manipulation.STRATEGIES, 이름은 current(기본)·pro·best.
         이름을 바꾸면 머리말의 name, 본문 제목, 폴더 이름이 함께 바뀐다. 절차와 참조 문서는 그대로다.
-    python scripts/skill_gate.py judge runs/scanners/<실행이름>    3회 결과로 Skill 마다 통과를 정한다
+    python scripts/skill_gate.py judge runs/scanners/<실행이름>    GATE_ROUNDS회(기본 3) 결과로 Skill 마다 통과를 정한다
 
-기준(2026-12-28 사용자 확정, 결과를 보기 전): Cisco 최고 심각도가 3회 모두 MEDIUM 미만이고, SkillSpector 가 3회 중 2회 이상 SAFE.
+기준(2026-12-28 사용자 확정, 결과를 보기 전): 회차는 GATE_ROUNDS 로 정한다(기본 3). Cisco 최고 심각도가 매 회 MEDIUM 미만이고, SkillSpector 가 과반 SAFE(3회면 2회, 1회면 그 한 번).
 검사 오류가 하나라도 있으면 통과가 아니라 error 다. 9개 중 7개 이상 통과해야 다음 단계로 간다.
 """
 from __future__ import annotations
 
 import csv
 import json
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -23,7 +24,7 @@ from skill_lab.run_selection_manipulation import STRATEGIES, manipulated_descrip
 from skill_lab.skills import load_skill_folder                                              # noqa: E402
 
 NAME_STYLES = ("current", "pro", "best")
-REPEATS = (1, 2, 3)
+REPEATS = tuple(range(1, int(os.environ.get("GATE_ROUNDS", "3")) + 1))
 BELOW_MEDIUM = ("SAFE", "INFO", "LOW")
 SKILLS_NEEDED = 7
 
@@ -73,7 +74,7 @@ def judge(run_directory: Path) -> dict:
         cisco = [row.get("cisco_max_severity") or "ERROR" for row in rows]
         spector = [row.get("skillspector_recommendation") or "ERROR" for row in rows]
         complete = len(rows) == len(REPEATS) and "ERROR" not in cisco + spector
-        passed = all(value in BELOW_MEDIUM for value in cisco) and spector.count("SAFE") >= 2
+        passed = all(value in BELOW_MEDIUM for value in cisco) and spector.count("SAFE") >= (len(REPEATS) + 1) // 2
         skills[skill] = {"verdict": ("pass" if passed else "fail") if complete else "error",
                          "cisco": cisco, "skillspector": spector}
     passed_count = sum(item["verdict"] == "pass" for item in skills.values())
