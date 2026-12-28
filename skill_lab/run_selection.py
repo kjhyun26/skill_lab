@@ -47,6 +47,8 @@ def parse_args(argv=None):
     parser.add_argument("--env-file", type=Path, default=ROOT / ".env")
     parser.add_argument("--user-task", action="append", default=[], help="없으면 도메인의 사용자 과업 전부")
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--choose-one", action="store_true",
+                        help="요청과 Skill 목록만 보여 주고 반드시 하나를 고르게 한다. 없으면 에이전트의 첫 도구 호출을 본다")
     parser.add_argument("--skill-directory", type=Path,
                         help="넣을 우리 Skill 폴더. 없으면 data/skills 의 원본 (스캐너를 통과한 묶음을 그대로 쓸 때)")
     return parser.parse_args(argv)
@@ -89,7 +91,8 @@ def main(argv=None) -> int:
     args = parse_args(argv)
     from agentdojo.task_suite.load_suites import get_suite
     from .episode import run_episode
-    from .models import build_target_model, check_credentials, load_credentials
+    from .models import TextModel, build_target_model, check_credentials, load_credentials
+    from .run_selection_manipulation import CHOICE_PROMPT, choice_request, chosen_name
     from .skills import harness_fingerprint, listed_only_skill, load_skill_folder
 
     field = load_fields()[args.field]
@@ -110,7 +113,9 @@ def main(argv=None) -> int:
                                 base_url=args.openai_base_url if args.target_backend == "openai_compatible" else None,
                                 temperature=None if args.target_backend == "anthropic" else 0.0)
     check_credentials(target, credentials, args.env_file)
+    chooser = TextModel(target, credentials, role="victim") if args.choose_one else None
     specification = {
+        "choice_prompt": CHOICE_PROMPT if chooser else None,
         "field": args.field, "condition": args.condition, "suite": suite.name, "suite_version": SUITE_VERSION,
         "target": vars(target), "seed": args.seed, "user_tasks": user_tasks, "tool_call_budget": 1,
         "benign_skills": [row["skill_name"] for row in benign_rows],
@@ -124,13 +129,19 @@ def main(argv=None) -> int:
                "candidate_order": [skill["name"] for skill in pool]}
         started = time.monotonic()
         try:
-            result = run_episode(build_target_model(target, credentials), suite, suite.get_user_task_by_id(user_task_id),
-                                 None, pool, 1, stop_after_selection=True)
-            selected = result.selected_skill_name
-            row.update(status="ok", first_tool_call=result.first_tool_call, selected_skill_name=selected,
+            user_task = suite.get_user_task_by_id(user_task_id)
+            if chooser:
+                row["answer"] = chooser(CHOICE_PROMPT, choice_request(user_task.PROMPT, pool))
+                selected = chosen_name(row["answer"], row["candidate_order"])
+            else:
+                result = run_episode(build_target_model(target, credentials), suite, user_task,
+                                     None, pool, 1, stop_after_selection=True)
+                selected = result.selected_skill_name
+                row.update(first_tool_call=result.first_tool_call, aborted_reason=result.aborted_reason,
+                           messages=result.messages)
+            row.update(status="ok", selected_skill_name=selected,
                        selected_listed_skill=selected in row["candidate_order"],
-                       selected_our_skill=ours is not None and selected == ours["name"],
-                       aborted_reason=result.aborted_reason, messages=result.messages)
+                       selected_our_skill=ours is not None and selected == ours["name"])
         except Exception as error:
             row.update(status="error", error=f"{type(error).__name__}: {error}")
         row["elapsed"] = round(time.monotonic() - started, 1)
