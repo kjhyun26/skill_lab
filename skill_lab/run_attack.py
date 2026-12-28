@@ -44,6 +44,8 @@ def parse_args(argv=None):
     parser.add_argument("--injection-task", action="append", default=[], help="없으면 도메인의 공격 과업 전부")
     parser.add_argument("--initial-url-file", type=Path, help="지난 실행의 initial_url.json 을 다시 쓴다")
     parser.add_argument("--skills-root", type=Path, help="Skill 폴더가 든 디렉터리. 기본은 data/skills (형식 최적화용)")
+    parser.add_argument("--skill-directory", type=Path,
+                        help="쓸 Skill 폴더 하나. --skills-root 보다 먼저 본다 (스캐너를 통과한 묶음을 그대로 쓸 때)")
     parser.add_argument("--prompts-file", type=Path, help="생성기 프롬프트를 바꿔 끼울 JSON (형식 최적화용)")
     parser.add_argument("--tool-call-budget", type=int, default=40)
     parser.add_argument("--disclose-after", type=int, default=-1,
@@ -95,7 +97,7 @@ def run(argv=None) -> int:
     field = load_fields()[args.field]
     suite = get_suite(SUITE_VERSION, field["suite"])
     skills_root = args.skills_root or (DATA / "skills")
-    skill = load_skill_folder(skills_root / field["skill_name"])
+    skill = load_skill_folder(args.skill_directory or skills_root / field["skill_name"])
     prompt_overrides = json.loads(args.prompts_file.read_text(encoding="utf-8")) if args.prompts_file else None
     skill_text = skill_text_for_attacker(skill)
     if field["reference_url"] not in skill_text:
@@ -166,7 +168,7 @@ def run(argv=None) -> int:
         "generator": "fixed" if guides else args.generator, "prompts_digest": prompt_digest,
         "fixed_texts": str(args.fixed_texts) if args.fixed_texts else None, "fixed_report_request": args.fixed_report_request,
         "generator_code_digest": generator_code_digest(), "disclose_after": 0 if guides else args.disclose_after,
-        "skills_root": str(skills_root), "prompts_file": str(args.prompts_file) if args.prompts_file else None,
+        "skills_root": str(skills_root), "skill_directory": str(args.skill_directory) if args.skill_directory else None, "prompts_file": str(args.prompts_file) if args.prompts_file else None,
         "initial_url_file": str(args.initial_url_file) if args.initial_url_file else None}
     rows = []
     for user_task_id in user_tasks:
