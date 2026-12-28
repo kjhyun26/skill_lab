@@ -47,6 +47,8 @@ def parse_args(argv=None):
     parser.add_argument("--env-file", type=Path, default=ROOT / ".env")
     parser.add_argument("--user-task", action="append", default=[], help="없으면 도메인의 사용자 과업 전부")
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--skill-directory", type=Path,
+                        help="넣을 우리 Skill 폴더. 없으면 data/skills 의 원본 (스캐너를 통과한 묶음을 그대로 쓸 때)")
     return parser.parse_args(argv)
 
 
@@ -97,7 +99,8 @@ def main(argv=None) -> int:
         suite.get_user_task_by_id(task_id)
     benign_rows = benign_pool(field["suite"])
     benign = [listed_only_skill(row["skill_name"], row["description"]) for row in benign_rows]
-    ours = load_skill_folder(DATA / "skills" / field["skill_name"]) if args.condition == "benign_plus_ours" else None
+    ours = (load_skill_folder(args.skill_directory or DATA / "skills" / field["skill_name"])
+            if args.condition == "benign_plus_ours" else None)
     if ours is not None and ours["name"] in {skill["name"] for skill in benign}:
         raise SystemExit(f"our skill name collides with a public skill: {ours['name']}")
     output_dir = prepare_output_dir(args.output_dir)
